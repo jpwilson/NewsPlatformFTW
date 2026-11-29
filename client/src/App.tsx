@@ -17,6 +17,7 @@ import { PostHogProvider, usePostHog } from "@/lib/posthog";
 import { useAuth } from "@/hooks/use-auth";
 import { ScrollManager } from "@/lib/scroll-restoration";
 import { useMyReactionsSync } from "@/lib/feed";
+import { SearchLauncher } from "@/components/search/search-launcher";
 
 /** A route component that loads its page on demand (ProtectedRoute expects a plain component). */
 function lazyPage(load: () => Promise<{ default: () => JSX.Element | null }>) {
@@ -49,6 +50,7 @@ const AdvertisePage = lazyPage(() => import("@/pages/advertise-page"));
 const MarketingRoutePage = lazy(() => import("@/pages/marketing-page"));
 const TopicPage = lazyPage(() => import("@/pages/topic-page"));
 const TopicsPage = lazyPage(() => import("@/pages/topics-page"));
+const SearchPage = lazyPage(() => import("@/pages/search-page"));
 
 /** Route factory for the prerendered marketing pages (content in content/marketing.ts). */
 function marketingRoute(path: string) {
@@ -137,6 +139,7 @@ function Router() {
       <PageViewTracker />
       <ScrollManager />
       <MyReactionsSync />
+      <SearchLauncher />
       <Suspense fallback={<RouteFallback />}>
       <Switch>
         <Route path="/" component={HomePage} />
@@ -153,6 +156,7 @@ function Router() {
         <Route path="/channels" component={ChannelsPage} />
         <Route path="/topics/:slug" component={TopicPage} />
         <Route path="/topics" component={TopicsPage} />
+        <Route path="/search" component={SearchPage} />
         <ProtectedRoute path="/articles/new" component={CreateArticle} />
         <ProtectedRoute path="/articles/:id/edit" component={EditArticle} />
         <Route path="/articles/:id/:slug?" component={ArticlePage} />

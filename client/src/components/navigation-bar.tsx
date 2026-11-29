@@ -39,6 +39,7 @@ import {
 import { createSlugUrl } from "@/lib/slug-utils";
 import { useMyChannels } from "@/hooks/use-my-channels";
 import { useFeedChannels } from "@/lib/feed";
+import { SearchField, SearchIconButton } from "@/components/search/search-launcher";
 
 export function NavigationBar({
   hideAuthButtons = false,
@@ -342,7 +343,13 @@ export function NavigationBar({
 
         </div>
 
-        <div className="flex items-center gap-4">
+        {/* Desktop: a field-shaped search button in the middle of the bar. */}
+        <div className="hidden min-w-0 flex-1 justify-center px-4 md:flex">
+          <SearchField />
+        </div>
+
+        <div className="flex items-center gap-1 sm:gap-4">
+          <SearchIconButton className="md:hidden" />
           {/* Show channel info if user is logged in and has created at least one channel */}
           {user && displayedChannel && (
             <DropdownMenu>
@@ -428,9 +435,9 @@ export function NavigationBar({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 sm:gap-2">
                   <Link href="/auth">
-                    <Button variant="ghost" size="sm">
+                    <Button variant="ghost" size="sm" className="px-2 sm:px-3">
                       Log in
                     </Button>
                   </Link>
@@ -439,7 +446,8 @@ export function NavigationBar({
                       size="sm"
                       className="bg-[hsl(var(--edition-accent))] text-white hover:bg-[hsl(var(--edition-accent))]/90"
                     >
-                      Start reading — free
+                      <span className="sm:hidden">Join free</span>
+                      <span className="hidden sm:inline">Start reading — free</span>
                     </Button>
                   </Link>
                 </div>

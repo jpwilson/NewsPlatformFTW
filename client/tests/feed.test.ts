@@ -47,3 +47,21 @@ test("dedupeById keeps first occurrence and can skip the hero", () => {
   assert.deepEqual(dedupeById(pages).map((c) => c.id), [1, 2, 3]);
   assert.deepEqual(dedupeById(pages, 2).map((c) => c.id), [1, 3]);
 });
+
+import { findTerms, splitMarks } from "../src/lib/search";
+
+test("splitMarks draws ranges as pieces and survives bad ranges", () => {
+  const text = "Online spending on Black Friday reached $9.7bn";
+  const segs = splitMarks(text, [[19, 31], [25, 28], [100, 120], [5, 2]]);
+  assert.equal(segs.map((s) => s.text).join(""), text);
+  assert.deepEqual(segs.filter((s) => s.mark).map((s) => s.text), ["Black Friday"]);
+  assert.deepEqual(splitMarks("", [[0, 1]]), []);
+  assert.deepEqual(splitMarks("abc", undefined), [{ text: "abc", mark: false }]);
+});
+
+test("findTerms finds each word, case-insensitively, and ignores 1-letter words", () => {
+  const r = findTerms("Black Friday: black boxes", "black a");
+  assert.deepEqual(r, [[0, 5], [14, 19]]);
+  // A hostile query cannot throw (no regex built from it).
+  assert.deepEqual(findTerms("a (b) c", "(b) [x"), []);
+});
