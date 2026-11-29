@@ -23,11 +23,21 @@
  *        before the SEO branch: skips the checks for what that branch added
  *        (/news-sitemap.xml, /latest, channel crawler pages, permanent
  *        og:image URLs). Also CHECK_BASELINE=1. See SEO.md.
+ *   node scripts/check-live.mjs --before-round2          # skip the round 2
+ *        checks (feed, topics, search) on a deployment that predates them
  *   CHECK_ARTICLES=5 node scripts/check-live.mjs
+ *
+ * Round 2 (feed, topics, search): proves on the real PostgREST what the
+ * offline stub only emulates. It walks /api/feed to the end (every article
+ * once, strictly newest first, ties by id; the count equals `total` and the
+ * sum of articleCount over /api/feed/channels), walks one topic against its
+ * count, runs one search, checks the shared-cache headers (and that a token
+ * changes nothing), and the topic crawler pages, /search and the sitemap.
  */
 
 const args = process.argv.slice(2);
 const BASELINE = args.includes("--baseline") || process.env.CHECK_BASELINE === "1";
+const BEFORE_ROUND2 = args.includes("--before-round2");
 const BASE = (args.find((a) => !a.startsWith("--")) || "https://www.newsplatform.org").replace(/\/$/, "");
 const ARTICLE_COUNT = Number(process.env.CHECK_ARTICLES || 3);
 const TIMEOUT_MS = 30_000;
@@ -66,7 +76,7 @@ async function get(url, userAgent, { text = true } = {}) {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body = text ? await res.text() : (await res.arrayBuffer(), "");
-  return { status: res.status, type: res.headers.get("content-type") || "", body, url: res.url };
+  return { status: res.status, type: res.headers.get("content-type") || "", body, url: res.url, headers: res.headers };
 }
 
 /** Problems with a response that should be `status` 200 of a given type. */
@@ -230,6 +240,142 @@ if (channelPath) {
       },
     })
   );
+}
+
+/* ---------------------------------------------- round 2: feed, topics, search */
+
+const BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+
+async function getJson(url, headers = {}) {
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: res.status, json, text, headers: res.headers };
+}
+
+/** Walks a feed URL to the end; problems if anything is duplicated or out of order. */
+async function walkFeed(url) {
+  const problems = [];
+  const seen = new Set();
+  let cursor = null;
+  let total = null;
+  let prev = null;
+  let pages = 0;
+  for (; pages < 2000; pages++) {
+    const r = await getJson(`${url}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    if (r.status !== 200 || !r.json) {
+      problems.push(`page ${pages + 1}: HTTP ${r.status}`);
+      break;
+    }
+    if (pages === 0) total = r.json.total;
+    for (const c of r.json.items) {
+      if (seen.has(c.id)) problems.push(`duplicate id ${c.id}`);
+      seen.add(c.id);
+      const t = Date.parse(c.createdAt);
+      if (prev && (t > prev.t || (t === prev.t && c.id >= prev.id))) problems.push(`order broken at id ${c.id}`);
+      prev = { t, id: c.id };
+    }
+    cursor = r.json.nextCursor;
+    if (!cursor) break;
+  }
+  if (typeof total !== "number") problems.push("no total on the first page");
+  else if (total !== seen.size) problems.push(`walked ${seen.size} articles, total says ${total}`);
+  return { problems: problems.slice(0, 5), count: seen.size, total, pages: pages + 1 };
+}
+
+if (BEFORE_ROUND2) {
+  console.log("- round 2 checks (feed, topics, search)  (skipped: --before-round2)");
+} else {
+  // The whole feed, newest first.
+  {
+    const w = await walkFeed(`${BASE}/api/feed?limit=50`);
+    const ch = await getJson(`${BASE}/api/feed/channels`);
+    const sum = Array.isArray(ch.json) ? ch.json.reduce((s, c) => s + (c.articleCount || 0), 0) : null;
+    const problems = [...w.problems];
+    if (sum === null) problems.push(`/api/feed/channels HTTP ${ch.status}`);
+    else if (sum !== w.count) problems.push(`sum of channel articleCount ${sum} ≠ ${w.count} walked`);
+    report(`feed       /api/feed walked to the end (${w.count} articles, ${w.pages} pages)`, problems);
+  }
+  // Shared cache: public headers, a token changes nothing, the second hit is cached.
+  {
+    const url = `${BASE}/api/feed?limit=24`;
+    const a = await getJson(url);
+    const b = await getJson(url);
+    const withToken = await getJson(url, { authorization: "Bearer not-a-real-token" });
+    const problems = [];
+    if (!/public/.test(a.headers.get("cache-control") || "") || !/s-maxage=60/.test(a.headers.get("cache-control") || "")) problems.push(`cache-control "${a.headers.get("cache-control")}"`);
+    if (withToken.status !== 200 || JSON.stringify(withToken.json?.items?.map((c) => c.id)) !== JSON.stringify(a.json?.items?.map((c) => c.id))) problems.push("a token changes the response");
+    if (/userReaction|user_reaction/.test(a.text)) problems.push("per-reader field in a public response");
+    const cache = b.headers.get("x-vercel-cache");
+    if (cache && !/HIT|STALE|PRERENDER/.test(cache)) problems.push(`second request x-vercel-cache ${cache}`);
+    report(`cache      /api/feed public, shared (x-vercel-cache on 2nd: ${cache || "none"})`, problems);
+  }
+  // One topic, walked against its count.
+  const topics = await getJson(`${BASE}/api/topics`);
+  const topic = (topics.json?.topics || []).find((t) => t.indexable);
+  if (!topic) report("topics     /api/topics", [`HTTP ${topics.status} or no indexable topic`]);
+  else {
+    const w = await walkFeed(`${BASE}/api/feed?limit=50&topic=${encodeURIComponent(topic.slug)}`);
+    const problems = [...w.problems];
+    if (w.count !== topic.count) problems.push(`walked ${w.count}, topic count ${topic.count}`);
+    report(`topic      /api/feed?topic=${topic.slug} (${w.count} articles)`, problems);
+    await expectResponse(`Googlebot  /topics/${topic.slug}`, `${BASE}/topics/${topic.slug}`, {
+      type: /text\/html/i,
+      userAgent: GOOGLEBOT,
+      body: (b) => {
+        const problems = [];
+        const { nodes, broken } = jsonLdNodes(b);
+        if (broken) problems.push("structured data does not parse");
+        if (!JSON.stringify(nodes).includes('"ItemList"')) problems.push("no ItemList structured data");
+        if (!b.includes(`rel="canonical" href="https://www.newsplatform.org/topics/${topic.slug}"`)) problems.push("no topic canonical");
+        if (!/href="[^"]*\/articles\/\d+/.test(b)) problems.push("no article links");
+        return problems;
+      },
+    });
+    await expectResponse(`browser    /topics/${topic.slug} gets the app shell`, `${BASE}/topics/${topic.slug}`, {
+      type: /text\/html/i,
+      userAgent: BROWSER,
+      body: (b) => (b.includes('<div id="root"></div>') && !/rel="canonical"/.test(b) ? [] : ["not the SPA shell"]),
+    });
+  }
+  await expectResponse("Googlebot  /topics", `${BASE}/topics`, {
+    type: /text\/html/i,
+    userAgent: GOOGLEBOT,
+    body: (b) => (/href="[^"]*\/topics\/[a-z0-9-]+"/.test(b) ? [] : ["no topic links"]),
+  });
+  {
+    const r = await get(`${BASE}/topics/no-such-topic-${Date.now()}`, GOOGLEBOT);
+    report("Googlebot  unknown topic is a 404", r.status === 404 ? [] : [`HTTP ${r.status}`]);
+  }
+  {
+    const r = await get(`${BASE}/search?q=news`, BROWSER);
+    const problems = [];
+    if (r.status !== 200) problems.push(`HTTP ${r.status}`);
+    if (!/noindex/i.test(r.headers.get("x-robots-tag") || "")) problems.push("no X-Robots-Tag: noindex");
+    report("search     /search page (shell, noindex)", problems);
+  }
+  // One search, for a word from the newest headline.
+  {
+    const first = await getJson(`${BASE}/api/feed?limit=1`);
+    const card = first.json?.items?.[0];
+    const word = String(card?.title || "news").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4).sort((a, b) => b.length - a.length)[0] || "news";
+    const r = await getJson(`${BASE}/api/search?q=${encodeURIComponent(word)}`);
+    const problems = [];
+    if (r.status !== 200 || !r.json) problems.push(`HTTP ${r.status}`);
+    else {
+      if (!["basic", "fts"].includes(r.json.engine)) problems.push(`engine ${r.json.engine}`);
+      if (card && !r.json.articles.items.some((c) => c.id === card.id)) problems.push(`newest article not found by "${word}"`);
+      if (!r.json.articles.items.every((c) => typeof c.snippet === "string" && Array.isArray(c.marks))) problems.push("hits without snippet/marks");
+    }
+    report(`search     /api/search?q=${word} (engine ${r.json?.engine || "?"}, ${r.json?.articles?.total ?? "?"} hits)`, problems);
+  }
+  {
+    const sm = await get(`${BASE}/sitemap.xml`);
+    report("sitemap    lists /topics", sm.body.includes("/topics</loc>") ? [] : ["no /topics in the sitemap"]);
+  }
 }
 
 /* ------------------------------------------------------------------ end */

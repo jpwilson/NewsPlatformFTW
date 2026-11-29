@@ -227,6 +227,9 @@ async function shutdown(code = 0) {
       vite.kill("SIGTERM");
     }
   }
+  // Never hang on keep-alive sockets: close them, and exit after 2 s regardless.
+  setTimeout(() => process.exit(code), 2000).unref();
+  for (const srv of [front, front6]) srv.closeAllConnections?.();
   await Promise.allSettled([new Promise((r) => front.close(r)), new Promise((r) => front6.close(r)), api.close(), stub.close()]);
   process.exit(code);
 }

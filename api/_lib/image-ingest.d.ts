@@ -23,7 +23,12 @@ export declare function contentPath(buffer: Uint8Array, contentType: string): st
 export declare function storeImageBuffer(sb: any, buffer: Uint8Array, contentType: string): Promise<string>;
 export declare function normalizeImageInput(input: unknown): { url: string; caption: string } | null;
 export declare function bodyImageUrls(html: string): string[];
-export declare function rewriteBodySrc(html: string, map: Map<string, string>): string;
+export declare function rewriteBodySrc(
+  html: string,
+  map: Map<string, string>,
+  sizes?: Map<string, { width: number; height: number }> | null
+): string;
+export declare function imageSize(bytes: Uint8Array): { width: number; height: number } | null;
 export declare function ingestArticleMedia(
   sb: any,
   input: {

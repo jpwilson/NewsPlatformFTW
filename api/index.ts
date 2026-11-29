@@ -20,6 +20,7 @@ import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
 import { recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
 import { channelStats, registerFeedRoutes } from "./_lib/feed.js";
 import { loadTopicIndex, registerTopicRoutes } from "./_lib/topics.js";
+import { registerSearchRoutes } from "./_lib/search.js";
 import { topicSlug } from "../shared/topics.js";
 import {
   LIST_COLUMNS,
@@ -505,6 +506,7 @@ registerAnalyticsRoutes(app, { supabase, getSupabaseUid, isAdminUser });
 // there never read Authorization, so their responses are shared by the CDN.
 registerFeedRoutes(app, { supabase, authenticateUser, getHomepageSettings });
 registerTopicRoutes(app, { supabase });
+registerSearchRoutes(app, { supabase });
 
 // Add CORS middleware with dynamic origin
 app.use((req, res, next) => {

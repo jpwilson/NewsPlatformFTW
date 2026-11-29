@@ -60,22 +60,15 @@ paths:
             default: 0
         - name: category
           in: query
-          description: Filter by article category
+          description: >-
+            Filter by topic: a topic slug (for example `technology`,
+            `business-finance`) or a category name (`Technology`,
+            `Business & Finance`). Sub-topics are included. Topics and their
+            slugs are listed at https://www.newsplatform.org/topics.
           required: false
           schema:
             type: string
-            enum:
-              - Politics
-              - Technology
-              - Business
-              - Science
-              - Culture
-              - Sports
-              - Environment
-              - Health
-              - Education
-              - World
-              - Opinion
+            example: technology
       responses:
         '200':
           description: Successful response with article data

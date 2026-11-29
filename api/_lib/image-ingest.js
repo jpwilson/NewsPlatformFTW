@@ -144,6 +144,86 @@ export function sniffImageType(b) {
   return null;
 }
 
+/* ----------------------------------------------------------- dimensions */
+
+const SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+
+/** EXIF orientation (1-8) from a JPEG APP1 segment body, or 1. */
+function exifOrientation(b, start, end) {
+  if (b.subarray(start, start + 6).toString("latin1") !== "Exif\0\0") return 1;
+  const tiff = start + 6;
+  if (tiff + 8 > end) return 1;
+  const le = b.subarray(tiff, tiff + 2).toString("latin1") === "II";
+  const u16 = (o) => (le ? b.readUInt16LE(o) : b.readUInt16BE(o));
+  const u32 = (o) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o));
+  const ifd = tiff + u32(tiff + 4);
+  if (ifd + 2 > end) return 1;
+  const n = u16(ifd);
+  for (let k = 0; k < n; k++) {
+    const e = ifd + 2 + k * 12;
+    if (e + 12 > end) break;
+    if (u16(e) === 0x0112) return u16(e + 8) || 1;
+  }
+  return 1;
+}
+
+/**
+ * Pixel size from the header of a JPEG, PNG, GIF or WebP, as displayed (a
+ * JPEG's EXIF rotation by 90 degrees swaps the two). Pure JS, no decoding.
+ * @param {Uint8Array} bytes
+ * @returns {{ width: number, height: number } | null}
+ */
+export function imageSize(bytes) {
+  const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || []);
+  const ok = (width, height) =>
+    Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && width <= 50000 && height <= 50000 ? { width, height } : null;
+  try {
+    const type = sniffImageType(b);
+    if (type === "image/png") {
+      if (b.subarray(12, 16).toString("latin1") !== "IHDR") return null;
+      return ok(b.readUInt32BE(16), b.readUInt32BE(20));
+    }
+    if (type === "image/gif") return ok(b.readUInt16LE(6), b.readUInt16LE(8));
+    if (type === "image/webp") {
+      const chunk = b.subarray(12, 16).toString("latin1");
+      if (chunk === "VP8 ") return ok(b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff);
+      if (chunk === "VP8L") {
+        return ok(1 + (((b[22] & 0x3f) << 8) | b[21]), 1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6)));
+      }
+      if (chunk === "VP8X") return ok(1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3));
+      return null;
+    }
+    if (type === "image/jpeg") {
+      let i = 2;
+      let orientation = 1;
+      while (i + 4 <= b.length) {
+        if (b[i] !== 0xff) return null;
+        const marker = b[i + 1];
+        if (marker === 0xff) {
+          i++;
+          continue;
+        }
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+          i += 2;
+          continue;
+        }
+        if (marker === 0xd9 || marker === 0xda) return null;
+        const len = b.readUInt16BE(i + 2);
+        if (marker === 0xe1) orientation = exifOrientation(b, i + 4, Math.min(b.length, i + 2 + len));
+        if (SOF.has(marker)) {
+          const h = b.readUInt16BE(i + 5);
+          const w = b.readUInt16BE(i + 7);
+          return orientation >= 5 && orientation <= 8 ? ok(h, w) : ok(w, h);
+        }
+        i += 2 + len;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 async function readCapped(response, limit) {
   const len = Number(response.headers.get("content-length"));
   if (Number.isFinite(len) && len > limit) throw ingestError("too_large", "Image larger than 10 MB");
@@ -306,16 +386,26 @@ export function bodyImageUrls(html) {
   return out;
 }
 
-/** Replace `<img src>` values whose decoded URL is in `map`. */
-export function rewriteBodySrc(html, map) {
+/**
+ * Replace `<img src>` values whose decoded URL is in `map`. With `sizes`
+ * (original URL -> { width, height }), a rewritten tag that has neither a
+ * width nor a height attribute also gets both, so the browser reserves the
+ * box before the photo loads.
+ */
+export function rewriteBodySrc(html, map, sizes = null) {
   if (!map.size) return html;
-  return String(html || "").replace(IMG_TAG, (tag) =>
-    tag.replace(SRC_ATTR, (whole, prefix, dq, sq, bare) => {
+  return String(html || "").replace(IMG_TAG, (tag) => {
+    let size = null;
+    const next = tag.replace(SRC_ATTR, (whole, prefix, dq, sq, bare) => {
       const src = decodeAttr(dq ?? sq ?? bare ?? "");
-      const next = map.get(src);
-      return next ? `${prefix}"${encodeAttr(next)}"` : whole;
-    })
-  );
+      const url = map.get(src);
+      if (!url) return whole;
+      size = sizes ? sizes.get(src) || null : null;
+      return `${prefix}"${encodeAttr(url)}"`;
+    });
+    if (!size || /\s(width|height)\s*=/i.test(next)) return next;
+    return next.replace(/(\s*\/?>)$/, ` width="${size.width}" height="${size.height}"$1`);
+  });
 }
 
 /**
@@ -368,6 +458,7 @@ export async function ingestArticleMedia(sb, { attached = [], html = "", supabas
     try {
       const { buffer, contentType } = await fetchRemoteImage(group.url, fetchImpl ? { fetchImpl } : undefined);
       group.stored = await storeImageBuffer(sb, buffer, contentType);
+      group.size = imageSize(buffer);
     } catch (err) {
       group.error = err.reason || "download_failed";
       if (!err.reason) console.error("Image ingest failed:", group.url, err);
@@ -382,16 +473,20 @@ export async function ingestArticleMedia(sb, { attached = [], html = "", supabas
   });
 
   const srcMap = new Map();
+  const sizes = new Map();
   bodyUrls.forEach((u) => {
     const group = groups.get(imageKey(u));
     if (!group) return;
-    if (group.stored) srcMap.set(u, group.stored);
+    if (group.stored) {
+      srcMap.set(u, group.stored);
+      if (group.size) sizes.set(u, group.size);
+    }
     else if (!warnings.some((w) => w.field === "content" && w.url === u)) {
       warnings.push({ field: "content", url: u, reason: group.error || "download_failed" });
     }
   });
 
-  return { rows, html: rewriteBodySrc(html, srcMap), warnings, failures };
+  return { rows, html: rewriteBodySrc(html, srcMap, sizes), warnings, failures };
 }
 
 /* ------------------------------------------------------- request fields */

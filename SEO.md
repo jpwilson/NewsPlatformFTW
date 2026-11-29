@@ -425,6 +425,18 @@ Notifications → Actions → failed workflows* switched on. GitHub pauses
 scheduled workflows in a repository with no activity for 60 days; the
 Actions tab shows a banner to re-enable it.
 
+Since round 2 it also walks `/api/feed` to the end (every article once,
+strictly newest first, the count equal to `total` and to the sum of
+`articleCount` over `/api/feed/channels`), walks one topic against its count,
+runs one search, checks that the feed is publicly cacheable and that a token
+changes nothing (and reports `x-vercel-cache` on a repeat request), and
+checks the topic crawler pages, the app shell for people on `/topics/<slug>`,
+a 404 for an unknown topic, `X-Robots-Tag: noindex` on `/search` and the
+topics in the sitemap. These are the queries the offline stub only emulates,
+so run it on the round 2 preview before merging. `--before-round2` skips
+them, for a deployment that predates round 2; like `--baseline` it must never
+be used by the scheduled workflow (`check:seo` fails if it is).
+
 `check-live.mjs --baseline` (or `CHECK_BASELINE=1`) skips the checks for what
 the SEO branch added (`/news-sitemap.xml`, `/latest`, channel crawler pages,
 and the "og:image is not a signed URL" rule). It exists only to test the

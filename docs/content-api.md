@@ -16,6 +16,17 @@ the same body as an article that does not exist.
 
 Body format: [docs/article-format.md](article-format.md).
 
+> **Send `categoryIds` with every article.** About three quarters of the
+> articles on the site have no category, so they appear on no topic page
+> (`/topics/<topic>`), in no ribbon section and in no topic filter; readers
+> and search engines only find them through the home feed and `/latest`.
+> Pick 1 to 3 ids (the first is the primary topic, shown as the article's
+> kicker) from `GET /api/v1/content/categories`, which returns the category
+> tree with ids. A sub-category also counts for its parent topic, so choose
+> the most specific one that fits ("Artificial Intelligence" rather than
+> "Technology"). `PATCH` with `categoryIds` fixes an article published
+> without them.
+
 ## Images
 
 An **Image** is a URL string or `{ "url": "...", "caption": "...", "credit": "..." }`.

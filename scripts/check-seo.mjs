@@ -170,6 +170,7 @@ checkFile("robots.txt", [
   ["Applebot not explicitly allowed", (b) => /User-agent: Applebot/.test(b)],
   ["blanket Disallow: / present", (b) => !/^Disallow: \/$/m.test(b)],
   ["no Sitemap: line for the news sitemap", (b) => b.includes(`Sitemap: ${SITE}/news-sitemap.xml`)],
+  ["a group does not disallow /search (search results are never indexed)", (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) => g.includes("Disallow: /search"))],
   [
     "a group lacks `Allow: /api/ai/` directly before `Disallow: /api/` (the AI endpoint must stay reachable)",
     (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) => {
@@ -185,6 +186,7 @@ checkFile("llms.txt", [
   ["too short", (b) => b.length > 500],
   ["does not link the key pages", (b) => b.includes(`${SITE}/faq`)],
   ["does not link /latest (the crawlable archive)", (b) => b.includes(`${SITE}/latest`)],
+  ["does not link /topics", (b) => b.includes(`${SITE}/topics`)],
   ["still calls the product an aggregator", (b) => !/is an independent news aggregator/.test(b)],
 ]);
 
@@ -286,8 +288,8 @@ if (!read("index.html")?.includes('href="/latest"')) fail("footer", "the static 
 // The scheduled monitor (SEO.md, "Monitoring"): it must run the full check.
 const workflow = path.resolve(__dirname, "..", ".github", "workflows", "site-health.yml");
 const wf = fs.existsSync(workflow) ? fs.readFileSync(workflow, "utf8") : "";
-if (!/node scripts\/check-live\.mjs/.test(wf) || /--baseline|CHECK_BASELINE/.test(wf) || !/cron:/.test(wf))
-  fail(".github/workflows/site-health.yml", "must run node scripts/check-live.mjs on a schedule, without --baseline");
+if (!/node scripts\/check-live\.mjs/.test(wf) || /--baseline|CHECK_BASELINE|--before-round2/.test(wf) || !/cron:/.test(wf))
+  fail(".github/workflows/site-health.yml", "must run node scripts/check-live.mjs on a schedule, without --baseline or --before-round2");
 else ok(".github/workflows/site-health.yml runs the full live check on a schedule");
 
 console.log("\nHTTP responses (scripts/serve-dist.mjs):");
