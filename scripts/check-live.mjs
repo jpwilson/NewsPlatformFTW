@@ -19,6 +19,7 @@
  *
  *   node scripts/check-live.mjs                          # production
  *   node scripts/check-live.mjs https://<preview-url>    # any deployment
+ *   VERCEL_AUTOMATION_BYPASS_SECRET=… node scripts/check-live.mjs https://<preview>   # a preview behind Vercel login
  *   node scripts/check-live.mjs --baseline               # a deployment from
  *        before the SEO branch: skips the checks for what that branch added
  *        (/news-sitemap.xml, /latest, channel crawler pages, permanent
@@ -69,9 +70,19 @@ async function newCheck(label, fn) {
   await fn();
 }
 
+/**
+ * Preview deployments sit behind Vercel login. With
+ * VERCEL_AUTOMATION_BYPASS_SECRET set, the bypass header is sent, but only to
+ * the deployment under test: never to any other host a check touches (photo
+ * URLs point at the production site and at storage).
+ */
+const BYPASS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET || "";
+const withBypass = (url, headers = {}) =>
+  BYPASS && String(url).startsWith(BASE + "/") ? { ...headers, "x-vercel-protection-bypass": BYPASS } : headers;
+
 async function get(url, userAgent, { text = true } = {}) {
   const res = await fetch(url, {
-    headers: userAgent ? { "user-agent": userAgent } : {},
+    headers: withBypass(url, userAgent ? { "user-agent": userAgent } : {}),
     redirect: "follow",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -247,7 +258,7 @@ if (channelPath) {
 const BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 
 async function getJson(url, headers = {}) {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await fetch(url, { headers: withBypass(url, headers), signal: AbortSignal.timeout(TIMEOUT_MS) });
   const text = await res.text();
   let json = null;
   try {
