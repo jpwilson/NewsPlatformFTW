@@ -317,7 +317,13 @@ if (BEFORE_ROUND2) {
     const b = await getJson(url);
     const withToken = await getJson(url, { authorization: "Bearer not-a-real-token" });
     const problems = [];
-    if (!/public/.test(a.headers.get("cache-control") || "") || !/s-maxage=60/.test(a.headers.get("cache-control") || "")) problems.push(`cache-control "${a.headers.get("cache-control")}"`);
+    // Vercel's CDN consumes `s-maxage` and passes on only `public, max-age=0`,
+    // so behind it the proof of sharing is the cache status of the second
+    // request; `s-maxage` is only visible when talking to the function itself.
+    const cc = a.headers.get("cache-control") || "";
+    const cdn = b.headers.get("x-vercel-cache");
+    if (!/public/.test(cc) || /private|no-store/.test(cc)) problems.push(`cache-control "${cc}"`);
+    else if (!cdn && !/s-maxage=60/.test(cc)) problems.push(`cache-control "${cc}" has no s-maxage`);
     if (withToken.status !== 200 || JSON.stringify(withToken.json?.items?.map((c) => c.id)) !== JSON.stringify(a.json?.items?.map((c) => c.id))) problems.push("a token changes the response");
     if (/userReaction|user_reaction/.test(a.text)) problems.push("per-reader field in a public response");
     const cache = b.headers.get("x-vercel-cache");
