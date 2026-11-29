@@ -23,7 +23,8 @@ import {
 
 /** Permanent, publicly fetchable image URLs always use the production host. */
 const SITE = 'https://www.newsplatform.org';
-const FALLBACK_IMAGE = `${SITE}/logo-stacked.png`;
+// Articles with no photo share the branded card (PR #8), never the bare logo.
+const FALLBACK_IMAGE = `${SITE}/og-share.jpg`;
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 // Service key (bypasses RLS) with anon fallback
@@ -319,7 +320,7 @@ export default async function handler(req, res) {
     ${article.category ? `<meta property="article:section" content="${escapeHtml(article.category)}" />` : ''}
 
     <!-- Twitter -->
-    <meta name="twitter:card" content="${primaryImage ? 'summary_large_image' : 'summary'}" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}" />
     <meta name="twitter:description" content="${escapedDescription}" />
     <meta name="twitter:image" content="${safeUrlAttr(primaryImage || FALLBACK_IMAGE)}" />

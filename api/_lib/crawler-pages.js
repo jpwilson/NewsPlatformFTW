@@ -234,7 +234,7 @@ export function itemListJsonLd(articles, { name, url, offset = 0, total, site = 
 
 /** A complete page in the site's static shell. */
 function documentHtml({ title, description, canonical, head = "", header, main, image, ld }) {
-  const img = image || `${SITE}/logo-stacked.png`;
+  const img = image || `${SITE}/og-share.jpg`;
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
