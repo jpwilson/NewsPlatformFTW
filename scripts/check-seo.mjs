@@ -267,6 +267,10 @@ for (const [source, prefix] of [["/articles/:id/:slug?", "/articles/"], ["/artic
   if (bot === -1) fail("vercel.json", `no crawler rewrite for ${source} to api/prerender-article.js`);
   else if (spa !== -1 && bot > spa) fail("vercel.json", `the crawler rewrite for ${source} comes after the SPA rewrite, so it never fires`);
 }
+// /search is never indexed: a noindex header on top of the page's own meta.
+const searchHeader = (vercel.headers || []).find((h) => h.source === "/search");
+if (!searchHeader || !searchHeader.headers.some((h) => h.key === "X-Robots-Tag" && /noindex/.test(h.value)))
+  fail("vercel.json", "/search must carry X-Robots-Tag: noindex");
 if (vercel.trailingSlash !== false)
   fail("vercel.json", 'trailingSlash must be false (canonicals are slashless)');
 if (!failures) ok("vercel.json routing matches shared/spa-routes.js");
@@ -337,7 +341,7 @@ try {
     // Canonicals are slashless, so the slashed form must redirect, not serve.
     await expect("trailing slash", "/about/", { status: 308, location: "/about" });
     // App routes: the shell, never the prerendered homepage or its canonical.
-    for (const route of ["/profile", "/admin", "/channels", "/articles/1/a-slug"]) {
+    for (const route of ["/profile", "/admin", "/channels", "/articles/1/a-slug", "/topics", "/topics/technology", "/search"]) {
       await expect("app route", route, {
         status: 200,
         type: "text/html",
