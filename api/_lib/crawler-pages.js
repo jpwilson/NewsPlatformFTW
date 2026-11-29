@@ -376,3 +376,141 @@ ${list}
     },
   });
 }
+
+/* --------------------------------------------------------------- topics */
+
+/** `https://www.newsplatform.org/topics/<slug>` (or the index without a slug). */
+export const topicUrl = (slug, site = SITE) => `${site}/topics${slug ? `/${encodeURIComponent(slug)}` : ""}`;
+
+/**
+ * A topic page for crawlers: name, breadcrumb, sub-topic links, the newest
+ * PAGE_SIZE articles, CollectionPage + ItemList + BreadcrumbList JSON-LD and
+ * a canonical. Thin topics (fewer than 3 articles) are `noindex,follow`.
+ * @param {{ topic: { slug: string, name: string, count: number, indexable: boolean },
+ *   parents: { slug: string, name: string }[], children: { slug: string, name: string, count: number }[],
+ *   articles: any[], total?: number }} input
+ */
+export function renderTopicPage({ topic, parents = [], children = [], articles, total }) {
+  const canonical = topicUrl(topic.slug);
+  const name = String(topic.name || topic.slug);
+  const count = typeof total === "number" ? total : topic.count;
+  const description = `${count} ${count === 1 ? "story" : "stories"} about ${name} from independent channels on NewsPlatform, newest first.`;
+  const crumbs = [
+    { name: "NewsPlatform", item: `${SITE}/` },
+    { name: "Topics", item: topicUrl("") },
+    ...parents.map((p) => ({ name: p.name, item: topicUrl(p.slug) })),
+    { name, item: canonical },
+  ];
+  const crumbHtml = `<nav class="np-meta" aria-label="Breadcrumb">${crumbs
+    .slice(0, -1)
+    .map((c) => `<a href="${escapeHtml(c.item)}">${escapeHtml(c.name)}</a>`)
+    .join(" › ")} › <span aria-current="page">${escapeHtml(name)}</span></nav>`;
+  const childHtml = children.length
+    ? `<p class="np-lead">Sub-topics: ${children.map((c) => `<a href="${escapeHtml(topicUrl(c.slug))}">${escapeHtml(c.name)}</a> (${c.count})`).join(" · ")}</p>`
+    : "";
+  const list = articles.length
+    ? `<ol class="np-list">${articles.map((a) => articleListItemHtml(a)).join("")}</ol>`
+    : `<p class="np-lead">No stories in this topic yet.</p>`;
+  const more = count > articles.length ? ` The newest ${articles.length} of ${count} are listed here.` : "";
+  const main = `${crumbHtml}
+<h1>${escapeHtml(name)}</h1>
+<p class="np-lead">${escapeHtml(description)}${escapeHtml(more)}</p>
+${childHtml}
+${list}
+<p class="np-more"><a href="${topicUrl("")}">All topics</a> · <a href="${SITE}/latest">All stories on NewsPlatform</a></p>`;
+  return documentHtml({
+    title: `${name} — NewsPlatform`,
+    description,
+    canonical,
+    head: topic.indexable ? "" : `<meta name="robots" content="noindex,follow" />`,
+    header: SITE_HEADER_HTML,
+    main,
+    ld: {
+      "@type": "CollectionPage",
+      name,
+      description,
+      url: canonical,
+      isPartOf: { "@type": "WebSite", name: "NewsPlatform", url: `${SITE}/` },
+      breadcrumb: {
+        "@type": "BreadcrumbList",
+        itemListElement: crumbs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, item: c.item })),
+      },
+      mainEntity: itemListJsonLd(articles, { name: `Latest on ${name}`, url: canonical, total: count }),
+    },
+  });
+}
+
+/**
+ * The topic index for crawlers: every indexable topic as a link, grouped
+ * under its top-level topic.
+ * @param {{ groups: { topic: { slug: string, name: string, count: number }, children: { slug: string, name: string, count: number }[] }[] }} input
+ */
+export function renderTopicsIndexPage({ groups }) {
+  const canonical = topicUrl("");
+  const n = groups.reduce((s, g) => s + 1 + g.children.length, 0);
+  const description = `Every topic covered on NewsPlatform (${n}), with the number of stories in each.`;
+  const link = (t) => `<a href="${escapeHtml(topicUrl(t.slug))}">${escapeHtml(t.name)}</a> <span class="np-count">(${t.count})</span>`;
+  const list = groups.length
+    ? `<ul class="np-list">${groups
+        .map(
+          (g) =>
+            `<li class="np-item"><h2>${link(g.topic)}</h2>${
+              g.children.length ? `<p class="np-meta">${g.children.map(link).join(" · ")}</p>` : ""
+            }</li>`
+        )
+        .join("")}</ul>`
+    : `<p class="np-lead">No topics yet.</p>`;
+  const main = `<h1>Topics</h1>
+<p class="np-lead">${escapeHtml(description)} Also see the <a href="${SITE}/latest">latest stories</a> and the <a href="${SITE}/channels">channel directory</a>.</p>
+${list}`;
+  const all = groups.flatMap((g) => [g.topic, ...g.children]);
+  return documentHtml({
+    title: "Topics — NewsPlatform",
+    description,
+    canonical,
+    header: SITE_HEADER_HTML,
+    main,
+    ld: {
+      "@type": "CollectionPage",
+      name: "Topics",
+      description,
+      url: canonical,
+      isPartOf: { "@type": "WebSite", name: "NewsPlatform", url: `${SITE}/` },
+      breadcrumb: {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "NewsPlatform", item: `${SITE}/` },
+          { "@type": "ListItem", position: 2, name: "Topics", item: canonical },
+        ],
+      },
+      mainEntity: {
+        "@type": "ItemList",
+        name: "Topics",
+        numberOfItems: all.length,
+        itemListElement: all.map((t, i) => ({ "@type": "ListItem", position: i + 1, url: topicUrl(t.slug), name: t.name })),
+      },
+    },
+  });
+}
+
+/**
+ * Groups for renderTopicsIndexPage from a topic index (api/_lib/topics.js):
+ * indexable topics under their top-level ancestor, biggest first.
+ */
+export function topicIndexGroups(index) {
+  const indexable = index.list().filter((t) => t.indexable);
+  const rootOf = (t) => {
+    const chain = index.parentsOf(t.slug);
+    return chain.length ? chain[0].slug : t.slug;
+  };
+  const groups = new Map();
+  for (const t of indexable) {
+    const root = rootOf(t);
+    if (!groups.has(root)) {
+      const rt = index.topics.get(root);
+      groups.set(root, { topic: { slug: rt.slug, name: rt.name, count: rt.count }, children: [] });
+    }
+    if (t.slug !== root) groups.get(root).children.push({ slug: t.slug, name: t.name, count: t.count });
+  }
+  return [...groups.values()].sort((a, b) => b.topic.count - a.topic.count || a.topic.name.localeCompare(b.topic.name));
+}

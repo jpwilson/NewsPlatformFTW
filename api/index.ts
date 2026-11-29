@@ -5635,10 +5635,13 @@ app.get("/sitemap.xml", async (req, res) => {
     const channels = await fetchAllRows(() =>
       supabase.from("channels").select("id").order("id", { ascending: true })
     );
+    // Topic pages with 3+ published articles (thinner ones are noindex).
+    const topics = (await loadTopicIndex(supabase)).list().filter((t) => t.indexable);
 
     const urls: string[] = [
       `<url><loc>${SITE_BASE}/</loc><changefreq>hourly</changefreq><priority>1.0</priority></url>`,
       `<url><loc>${SITE_BASE}/channels</loc><changefreq>daily</changefreq><priority>0.7</priority></url>`,
+      `<url><loc>${SITE_BASE}/topics</loc><changefreq>daily</changefreq><priority>0.7</priority></url>`,
       // Prerendered marketing pages — keep in sync with
       // client/src/content/marketing.ts (MARKETING_PAGES).
       `<url><loc>${SITE_BASE}/about</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>`,
@@ -5658,6 +5661,12 @@ app.get("/sitemap.xml", async (req, res) => {
     for (const c of channels || []) {
       urls.push(
         `<url><loc>${SITE_BASE}/channels/${c.id}</loc><changefreq>daily</changefreq><priority>0.6</priority></url>`
+      );
+    }
+    for (const t of topics) {
+      const lastmod = String(t.latestAt || "").slice(0, 10);
+      urls.push(
+        `<url><loc>${SITE_BASE}/topics/${xmlEscape(encodeURIComponent(t.slug))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}<changefreq>daily</changefreq><priority>0.6</priority></url>`
       );
     }
     for (const a of articles || []) {

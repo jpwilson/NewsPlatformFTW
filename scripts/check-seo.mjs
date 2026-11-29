@@ -261,7 +261,7 @@ const onlyVercel = vercelTokens.filter((t) => !jsTokens.includes(t));
 const onlyJs = jsTokens.filter((t) => !vercelTokens.includes(t));
 if (onlyVercel.length || onlyJs.length)
   fail("vercel.json", `crawler lists differ from CRAWLER_TOKENS (api/_lib/crawler-pages.js): only in vercel.json [${onlyVercel}], only in the JS [${onlyJs}]`);
-for (const [source, prefix] of [["/articles/:id/:slug?", "/articles/"], ["/articles/:slug", "/articles/"], ["/channels/:id", "/channels/"]]) {
+for (const [source, prefix] of [["/articles/:id/:slug?", "/articles/"], ["/articles/:slug", "/articles/"], ["/channels/:id", "/channels/"], ["/topics", "/topics"], ["/topics/:slug", "/topics/"]]) {
   const bot = vercel.rewrites.findIndex((r) => r.source === source && r.has && r.destination.startsWith(`/api/prerender-article.js?path=${prefix}`));
   const spa = vercel.rewrites.findIndex((r) => !r.has && r.destination === "/app.html" && (r.source === source || r.source === source.replace("?", "") || (source === "/articles/:slug" && r.source === "/articles/:id")));
   if (bot === -1) fail("vercel.json", `no crawler rewrite for ${source} to api/prerender-article.js`);

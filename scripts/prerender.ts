@@ -46,7 +46,7 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Public pages that stay client-rendered but belong in the sitemap. */
-const EXTRA_SITEMAP_PATHS = ["/channels", "/api", "/advertise", "/privacy", "/terms"];
+const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api", "/advertise", "/privacy", "/terms"];
 
 function headTagsFor(page: MarketingPage): string {
   const url = `${SITE_URL}${page.path === "/" ? "/" : page.path}`;
@@ -159,6 +159,9 @@ function buildLlmsTxt(): string {
   lines.push(`- [Channel directory](${SITE_URL}/channels): every channel on the platform.`);
   lines.push(
     `- [Latest stories](${SITE_URL}/latest): every published article, newest first, 50 to a page, as plain HTML links.`
+  );
+  lines.push(
+    `- [Topics](${SITE_URL}/topics): every topic with its stories (${SITE_URL}/topics/<topic>, for example ${SITE_URL}/topics/technology), newest first, as plain HTML links.`
   );
   lines.push(
     `- [Content API documentation](${SITE_URL}/api): public read-only JSON endpoint for recent articles, plus an authenticated write API.`
