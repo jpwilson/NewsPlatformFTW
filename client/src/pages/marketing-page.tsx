@@ -31,3 +31,10 @@ export function marketingRoute(path: string) {
     return <MarketingPageView page={page} />;
   };
 }
+
+/** Lazy-route entry: `<MarketingRoutePage path="/faq" />`. */
+export default function MarketingRoutePage({ path }: { path: string }) {
+  const page = PAGES_BY_PATH[path];
+  if (!page) throw new Error(`No marketing page defined for ${path}`);
+  return <MarketingPageView page={page} />;
+}

@@ -17,7 +17,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Channel } from "@shared/schema";
+import { useMyChannels, invalidateMyChannels } from "@/hooks/use-my-channels";
 import { useEffect } from "react";
 
 export default function CreateChannel() {
@@ -25,27 +25,8 @@ export default function CreateChannel() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
 
-  // Fetch user's existing channels to check against limit
-  const { data: userChannels, refetch: refetchUserChannels } = useQuery<
-    Channel[]
-  >({
-    queryKey: ["/api/channels"],
-    select: (channels) => {
-      console.log("All channels:", channels);
-      const filteredChannels = channels.filter((c) => {
-        const matches = c.userId === user?.id || (c as any).user_id === user?.id;
-        return matches;
-      });
-      console.log(
-        `Found ${filteredChannels.length} channels for user:`,
-        filteredChannels
-      );
-      return filteredChannels;
-    },
-    enabled: !!user,
-    // Use shorter stale time to ensure we get fresh data
-    staleTime: 0,
-  });
+  // The user's existing channels, to check against the limit.
+  const { data: userChannels, refetch: refetchUserChannels } = useMyChannels();
 
   // Force refetch on component mount to ensure fresh data
   useEffect(() => {
@@ -79,6 +60,7 @@ export default function CreateChannel() {
     onSuccess: (data) => {
       console.log("Channel created successfully:", data);
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
+      invalidateMyChannels();
       toast({
         title: "Channel created!",
         description: "Your channel has been created successfully.",

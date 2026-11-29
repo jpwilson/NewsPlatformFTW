@@ -45,21 +45,6 @@ export const supabase = createClient(
   }
 );
 
-// Debug storage initialization
-console.log('Supabase storage initialized:', !!supabase.storage);
-console.log('Supabase storage methods:', Object.keys(supabase.storage || {}));
-
-// Test storage access
-supabase.storage.listBuckets().then(({ data: buckets, error }) => {
-  if (error) {
-    console.error('Error accessing storage:', error);
-  } else {
-    console.log('Available storage buckets:', buckets);
-  }
-}).catch(err => {
-  console.error('Failed to access storage:', err);
-});
-
 // Add event listener for auth state changes (debugging)
 supabase.auth.onAuthStateChange((event, session) => {
   console.log('Supabase auth state changed:', event, session ? '✓ Session exists' : '✗ No session');

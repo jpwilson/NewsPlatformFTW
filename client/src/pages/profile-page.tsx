@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/tooltip";
 import { getQueryFn } from "../lib/queryClient";
 import { createSlugUrl } from "@/lib/slug-utils";
+import { useMyChannels } from "@/hooks/use-my-channels";
 
 // Extended User type to include created_at and profile images
 type ExtendedUser = User & {
@@ -153,37 +154,9 @@ export default function ProfilePage() {
       enabled: !!user && !!isOwnProfile, // Only fetch subscriptions for own profile when user is logged in
     });
 
-  // Fetch all channels created by this user
-  const { data: ownedChannels, isLoading: loadingOwnedChannels } = useQuery<
-    Channel[]
-  >({
-    queryKey: ["/api/channels"],
-    select: (channels) => {
-      const userChannels =
-        channels?.filter(
-          (c) =>
-            c.userId === (isOwnProfile ? user?.id : profileUser?.id)
-        ) || [];
-
-      // Fetch article counts for each channel
-      return userChannels;
-    },
-    enabled: !!user && !!isOwnProfile, // Only fetch owned channels for own profile when user is logged in
-  });
-
-  // Add direct API query for owned channels (for debugging in Vercel)
-  const { data: debugChannelsData, isLoading: loadingDebugChannels } =
-    useQuery<DebugChannelsResponse>({
-      queryKey: ["/api/debug/channels", user?.id],
-      queryFn: async () => {
-        const response = await fetch(`/api/debug/channels?userId=${user?.id}`);
-        if (!response.ok) {
-          throw new Error(`Error fetching debug channels: ${response.status}`);
-        }
-        return response.json() as Promise<DebugChannelsResponse>;
-      },
-      enabled: isOwnProfile && !!user ? true : false,
-    });
+  // The signed-in writer's own channels (own profile only).
+  const { data: myChannels, isLoading: loadingOwnedChannels } = useMyChannels();
+  const ownedChannels = isOwnProfile ? myChannels : undefined;
 
   // Add direct API query for user subscriptions (for debugging in Vercel)
   const { data: debugSubscriptionsData, isLoading: loadingDebugSubscriptions } =
@@ -204,15 +177,7 @@ export default function ProfilePage() {
     });
 
   // Combine owned channels from both sources
-  const combinedOwnedChannels = useMemo(() => {
-    if (ownedChannels?.length) {
-      return ownedChannels;
-    }
-    if (debugChannelsData && "channels" in debugChannelsData) {
-      return debugChannelsData.channels || [];
-    }
-    return [];
-  }, [ownedChannels, debugChannelsData]);
+  const combinedOwnedChannels = useMemo(() => ownedChannels ?? [], [ownedChannels]);
 
   // Fetch article counts for each channel
   const [channelArticleCounts, setChannelArticleCounts] = useState<

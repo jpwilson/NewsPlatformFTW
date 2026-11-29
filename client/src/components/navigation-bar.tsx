@@ -37,14 +37,9 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { createSlugUrl } from "@/lib/slug-utils";
-
-// Define type for the debug endpoint response
-interface DebugChannelsResponse {
-  success: boolean;
-  message: string;
-  channels: Channel[];
-  count: number;
-}
+import { useMyChannels } from "@/hooks/use-my-channels";
+import { useFeedChannels } from "@/lib/feed";
+import { SearchField, SearchIconButton } from "@/components/search/search-launcher";
 
 export function NavigationBar({
   hideAuthButtons = false,
@@ -84,42 +79,9 @@ export function NavigationBar({
     undefined
   );
 
-  // Fetch user's owned channels if the user is logged in
-  const { data: userChannels, isLoading: isUserChannelsLoading } = useQuery<
-    Channel[]
-  >({
-    queryKey: ["/api/channels", user?.id],
-    select: (channels) => channels?.filter((c) => c.userId === user?.id) || [],
-    enabled: !!user,
-  });
-
-  // Use debug endpoint as fallback for channels
-  const { data: debugChannelsData, isLoading: isDebugChannelsLoading } =
-    useQuery<DebugChannelsResponse>({
-      queryKey: ["/api/debug/channels", user?.id],
-      queryFn: async () => {
-        const response = await fetch(`/api/debug/channels?userId=${user?.id}`);
-        if (!response.ok) {
-          throw new Error(`Error fetching debug channels: ${response.status}`);
-        }
-        return response.json();
-      },
-      enabled: !!user && (!userChannels || userChannels.length === 0),
-    });
-
-  // Combine channels from both sources
-  const combinedUserChannels = useMemo(() => {
-    if (userChannels?.length) {
-      return userChannels;
-    }
-    if (debugChannelsData?.channels) {
-      return debugChannelsData.channels.filter((channel: Channel) => {
-        const channelUserId = (channel as any).user_id || channel.userId;
-        return channelUserId === user?.id;
-      });
-    }
-    return [];
-  }, [userChannels, debugChannelsData, user?.id]);
+  // The writer's own channels (the switcher and "Create Channel").
+  const { data: myChannels } = useMyChannels();
+  const combinedUserChannels = useMemo(() => myChannels ?? [], [myChannels]);
 
   // Initialize the navbar channel selection when channels are loaded
   useEffect(() => {
@@ -182,17 +144,9 @@ export function NavigationBar({
   // Check if we're on the auth page to hide login button when already on it
   const isAuthPage = location === "/auth";
 
-  // Get popular channels for mobile menu
-  const { data: popularChannels } = useQuery<Channel[]>({
-    queryKey: ["/api/channels"],
-  });
-
-  // Add debugging to track channel changes
-  useEffect(() => {
-    console.log("Current Channel ID:", currentChannelId);
-    console.log("Selected Channel:", selectedChannel);
-    console.log("Combined User Channels:", combinedUserChannels);
-  }, [currentChannelId, selectedChannel, combinedUserChannels]);
+  // Popular channels for the phone menu, fetched only when the menu is opened.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { data: popularChannels } = useFeedChannels(menuOpen);
 
   const handleLogout = () => {
     // Reset theme appearance to light mode on logout, but don't clear the preference
@@ -212,9 +166,9 @@ export function NavigationBar({
       <div className="container mx-auto px-4 h-16 flex items-center justify-between">
         <div className="flex items-center gap-2">
           {/* Hamburger menu for mobile */}
-          <Sheet>
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="lg:hidden">
+              <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu">
                 <Menu className="h-6 w-6" />
               </Button>
             </SheetTrigger>
@@ -389,7 +343,13 @@ export function NavigationBar({
 
         </div>
 
-        <div className="flex items-center gap-4">
+        {/* Desktop: a field-shaped search button in the middle of the bar. */}
+        <div className="hidden min-w-0 flex-1 justify-center px-4 md:flex">
+          <SearchField />
+        </div>
+
+        <div className="flex items-center gap-1 sm:gap-4">
+          <SearchIconButton className="md:hidden" />
           {/* Show channel info if user is logged in and has created at least one channel */}
           {user && displayedChannel && (
             <DropdownMenu>
@@ -475,9 +435,9 @@ export function NavigationBar({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 sm:gap-2">
                   <Link href="/auth">
-                    <Button variant="ghost" size="sm">
+                    <Button variant="ghost" size="sm" className="px-2 sm:px-3">
                       Log in
                     </Button>
                   </Link>
@@ -486,7 +446,8 @@ export function NavigationBar({
                       size="sm"
                       className="bg-[hsl(var(--edition-accent))] text-white hover:bg-[hsl(var(--edition-accent))]/90"
                     >
-                      Start reading — free
+                      <span className="sm:hidden">Join free</span>
+                      <span className="hidden sm:inline">Start reading — free</span>
                     </Button>
                   </Link>
                 </div>

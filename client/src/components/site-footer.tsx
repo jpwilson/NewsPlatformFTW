@@ -1,4 +1,4 @@
-import { FOOTER_LINKS, ONE_LINER } from "@/content/marketing";
+import { FOOTER_LINKS, ONE_LINER } from "@/content/site";
 
 /**
  * Site footer with links to every public page. Rendered identically by
