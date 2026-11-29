@@ -287,7 +287,7 @@ const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(
   moreRows = [];
   res = await get("/articles/7/2026-10-20-a-real-story");
   check("no images: share-card fallback on www", meta(res.body, "property", "og:image") === "https://www.newsplatform.org/og-share.jpg", meta(res.body, "property", "og:image"));
-  check("no images: summary card, no hero", meta(res.body, "name", "twitter:card") === "summary" && !res.body.includes('class="hero"'));
+  check("no images: large card with the share card, no hero", meta(res.body, "name", "twitter:card") === "summary_large_image" && meta(res.body, "name", "twitter:image") === "https://www.newsplatform.org/og-share.jpg" && !res.body.includes('class="hero"'));
   check("no images: body unchanged", res.body.includes("<p>Plain legacy body with no images at all.</p>"));
   rows = [{ ...published, content: '<p>Body.</p><figure><img src="https://ext.example/body.jpg" alt="B"></figure>', images: [] }];
   res = await get("/articles/7/2026-10-20-a-real-story");
