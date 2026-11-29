@@ -1,0 +1,366 @@
+#!/usr/bin/env node
+/**
+ * UI smoke test against the offline stack (`npm run dev:offline`), at 390x844 (phone)
+ * and 1440x900 (desktop). Checks the reader flows of round 2 and saves screenshots for a
+ * person to look at.
+ *
+ *   node scripts/ui-smoke.mjs                         starts dev:offline itself, stops it after
+ *   node scripts/ui-smoke.mjs --url=http://localhost:5001   uses a site that is already running
+ *   node scripts/ui-smoke.mjs --shots=<dir>           where screenshots go
+ *                                                     (default: $NP_SHOTS_DIR or node_modules/.cache/np-shots/round2)
+ *
+ * Needs Playwright's Chromium (`npx playwright install chromium`); without it the script
+ * says so and exits 0, so it never blocks a machine that cannot run a browser.
+ * Never talks to production: the site is the offline stack (stub database, writes in memory).
+ */
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
+const shotsDir = path.resolve(arg("shots") || process.env.NP_SHOTS_DIR || path.join(root, "node_modules", ".cache", "np-shots", "round2"));
+
+let chromium;
+try {
+  ({ chromium } = await import("playwright"));
+} catch {
+  console.log("ui-smoke: skipped (playwright is not installed).");
+  process.exit(0);
+}
+
+/* ------------------------------------------------------------------ the site */
+
+let server = null;
+async function startOffline() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(root, "scripts", "dev-offline.mjs"), "--port=3899"], {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
+    });
+    server = child;
+    let out = "";
+    const timer = setTimeout(() => reject(new Error(`dev:offline did not start in 60 s:\n${out}`)), 60_000);
+    const onData = (d) => {
+      out += d.toString().replace(/\x1b\[[0-9;]*m/g, "");
+      const m = out.match(/Local:\s+(http:\/\/\S+?)\/?\s/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1].replace(/\/$/, ""));
+      }
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("exit", (code) => reject(new Error(`dev:offline exited (${code}):\n${out}`)));
+  });
+}
+function stopOffline() {
+  if (!server) return;
+  try {
+    process.kill(-server.pid, "SIGTERM");
+  } catch {
+    /* already gone */
+  }
+}
+process.on("exit", stopOffline);
+process.on("SIGINT", () => process.exit(130));
+
+const base = arg("url") || (await startOffline());
+
+/* ------------------------------------------------------------------ helpers */
+
+let browser;
+try {
+  browser = await chromium.launch();
+} catch (err) {
+  console.log(`ui-smoke: skipped (Chromium is not available: ${String(err.message).split("\n")[0]}).`);
+  process.exit(0);
+}
+fs.mkdirSync(shotsDir, { recursive: true });
+
+const results = [];
+const failures = [];
+const notes = [];
+function check(name, ok, detail = "") {
+  results.push({ name, ok, detail });
+  if (!ok) failures.push(`${name}${detail ? `: ${detail}` : ""}`);
+  console.log(`  ${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+}
+const shot = async (page, name, opts = {}) => {
+  const file = path.join(shotsDir, `${name}.png`);
+  await page.screenshot({ path: file, ...opts });
+  return file;
+};
+const settle = (page, ms = 600) => page.waitForLoadState("networkidle").catch(() => {}).then(() => page.waitForTimeout(ms));
+const cardIds = (page) => page.locator("[data-card-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-card-id")));
+
+async function newPage(vp, { dark = false, warm = true } = {}) {
+  const context = await browser.newContext({
+    viewport: vp,
+    deviceScaleFactor: 2,
+    colorScheme: dark ? "dark" : "light",
+    reducedMotion: "reduce",
+  });
+  if (dark) await context.addInitScript(() => localStorage.setItem("newsPlatform-theme", "dark"));
+  // Hide the market ticker's moving parts from screenshots only by waiting; nothing is stubbed.
+  const page = await context.newPage();
+  const errors = [];
+  const authOnPublic = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (/^\/api\/(feed|home|topics|search)/.test(u.pathname) && r.headers().authorization) authOnPublic.push(u.pathname);
+  });
+  if (warm) {
+    await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+  }
+  return { page, context, errors, authOnPublic };
+}
+
+/** Signs the browser in as the offline "demo" reader and waits until the app knows it. */
+async function signIn(page) {
+  const user = page.waitForResponse((r) => r.url().endsWith("/api/user") && r.ok(), { timeout: 20_000 }).catch(() => null);
+  await page.goto(base + "/api/__dev/login", { waitUntil: "domcontentloaded" });
+  await page.waitForURL((u) => u.pathname === "/");
+  if (!(await user)) throw new Error("ui-smoke: the offline sign-in did not reach the app (/api/user never answered 200)");
+  await page.waitForTimeout(500);
+}
+
+/* ------------------------------------------------------------------ the run */
+
+const viewports = [
+  { tag: "phone", vp: { width: 390, height: 844 } },
+  { tag: "desktop", vp: { width: 1440, height: 900 } },
+];
+
+let searchAvailable = true;
+{
+  const r = await fetch(`${base}/api/search?q=news&limit=1`).catch(() => null);
+  searchAvailable = !!r && r.ok && (r.headers.get("content-type") || "").includes("json");
+  if (!searchAvailable) notes.push("GET /api/search is not available on this server yet: search checks are skipped, screenshots still taken.");
+}
+
+for (const { tag, vp } of viewports) {
+  console.log(`\n${tag} ${vp.width}x${vp.height}`);
+  const { page, context, errors, authOnPublic } = await newPage(vp);
+
+  // 1. Home, first screen.
+  await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor({ timeout: 20_000 });
+  await settle(page, 1200);
+  const eager = await page.locator('main img[loading="eager"]').count();
+  const lazyImgs = await page.locator('main img[loading="lazy"]').count();
+  check("home: one eager image (the lead), the rest lazy", eager <= 1 && lazyImgs > 0, `eager ${eager}, lazy ${lazyImgs}`);
+  check("home: Sort and Filter controls are labelled", (await page.getByRole("button", { name: /^Sort:/ }).count()) === 1 && (await page.getByRole("button", { name: /^Filter/ }).count()) === 1);
+  check(
+    tag === "phone" ? "home: magnifier search button" : "home: 'Search stories' field",
+    (await page.getByRole("button", { name: "Search stories" }).count()) >= 1
+  );
+  await shot(page, `home-first-${tag}`);
+
+  // 2. Three pages by scrolling, then the button.
+  for (let i = 0; i < 40; i++) {
+    const n = (await cardIds(page)).length;
+    if (n >= 72 || (await page.getByRole("button", { name: "Load more stories" }).count())) break;
+    await page.mouse.wheel(0, 3000);
+    await page.waitForTimeout(350);
+  }
+  await settle(page, 500);
+  const ids = await cardIds(page);
+  const more = page.getByRole("button", { name: "Load more stories" });
+  check("home: scrolling loads three pages, each story once", ids.length >= 48 && new Set(ids).size === ids.length, `${ids.length} cards, ${new Set(ids).size} unique`);
+  check("home: then a 'Load more stories' button (footer reachable)", (await more.count()) === 1);
+  await more.scrollIntoViewIfNeeded().catch(() => {});
+  await page.waitForTimeout(300);
+  await shot(page, `home-scrolled-${tag}`);
+
+  // 3. Open a story deep in the list, then Back lands in the same place.
+  const target = page.locator("[data-card-id]").nth(Math.min(40, ids.length - 1));
+  await target.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const yBefore = await page.evaluate(() => Math.round(scrollY));
+  await target.locator("h2 a, h3 a").first().click();
+  await page.waitForURL(/\/articles\//, { timeout: 10_000 });
+  await page.waitForTimeout(800);
+  const yArticle = await page.evaluate(() => Math.round(scrollY));
+  check("article opens at the top", yArticle < 50, `scrollY ${yArticle}`);
+  await page.goBack();
+  await page.waitForTimeout(1600);
+  const yAfter = await page.evaluate(() => Math.round(scrollY));
+  check("Back restores the scroll position", Math.abs(yAfter - yBefore) <= 8, `before ${yBefore}, after ${yAfter}`);
+
+  // 4. Sort and filter through the UI; state lands in the URL.
+  await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor();
+  await page.getByRole("button", { name: /^Sort:/ }).click();
+  await page.getByRole("menuitemradio", { name: "Most read" }).click();
+  await page.waitForURL(/sort=views/);
+  await page.keyboard.press("Escape").catch(() => {});
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  const firstTopic = page.locator('[role="dialog"] label').filter({ has: page.locator('button[role="checkbox"]') }).first();
+  await firstTopic.waitFor({ timeout: 10_000 });
+  await firstTopic.click();
+  await page.waitForURL(/topics=/);
+  await page.keyboard.press("Escape");
+  await settle(page, 800);
+  const url = page.url();
+  check("filter and sort are in the URL", /sort=views/.test(url) && /topics=/.test(url), url.replace(base, ""));
+  check("filtered view shows its count", /stor(y|ies)/.test(await page.locator("main h1 + p").innerText()));
+  const viewsOrder = await page.locator("[data-card-id]").count();
+  check("filtered view has stories", viewsOrder > 0, `${viewsOrder} cards`);
+  await page.evaluate(() => scrollTo(0, 0));
+  await shot(page, `home-filtered-sorted-${tag}`);
+  await page.goBack();
+  await page.waitForTimeout(600);
+  check("Back undoes the last filter", !/topics=/.test(page.url()) && /sort=views/.test(page.url()));
+
+  // 5. Ribbon item is a link to a topic page.
+  await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+  const ribbonLink = page.locator('nav[aria-label="Sections"] a[href^="/topics/"]').first();
+  await ribbonLink.waitFor();
+  const ribbonHref = await ribbonLink.getAttribute("href");
+  await ribbonLink.click();
+  await page.waitForURL((u) => u.pathname === ribbonHref);
+  await page.locator("main h1").waitFor();
+  check("ribbon opens a topic page", (await page.locator(`nav[aria-label="Sections"] a[aria-current="page"]`).getAttribute("href")) === ribbonHref, ribbonHref);
+
+  // 6. Topic page.
+  await page.goto(base + "/topics/technology", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor({ timeout: 15_000 });
+  await settle(page);
+  check("topic page: heading and stories", (await page.locator("main h1").innerText()).length > 0 && (await page.locator("[data-card-id]").count()) > 0);
+  await shot(page, `topic-${tag}`);
+
+  // 7. Topics index.
+  await page.goto(base + "/topics", { waitUntil: "domcontentloaded" });
+  await page.locator('main section a[href^="/topics/"]').first().waitFor();
+  await settle(page);
+  check("topics index lists topics", (await page.locator('main a[href^="/topics/"]').count()) > 5);
+  await shot(page, `topics-index-${tag}`);
+
+  // 8. Channel page.
+  await page.goto(base + "/channels/4", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor({ timeout: 15_000 });
+  await settle(page);
+  check("channel page: stories from the feed", (await page.locator("[data-card-id]").count()) > 0);
+  await shot(page, `channel-${tag}`);
+
+  // 9. Search: dialog by keyboard, then the results page.
+  await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor();
+  await page.keyboard.press("/");
+  const input = page.getByRole("combobox").or(page.locator('[cmdk-input]')).first();
+  await input.waitFor({ timeout: 10_000 });
+  check("'/' opens search with the field focused", await input.evaluate((el) => el === document.activeElement));
+  await page.keyboard.type("black friday", { delay: 30 });
+  await page.waitForTimeout(1500);
+  if (searchAvailable) {
+    check("search dialog shows stories", (await page.locator('[cmdk-item][data-value^="story:"]').count()) > 0);
+  }
+  await shot(page, `search-dialog-${tag}`);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/search\?q=/, { timeout: 10_000 });
+  await page.waitForTimeout(1500);
+  if (searchAvailable) {
+    check("search page: results with highlights", (await page.locator("main article").count()) > 0 && (await page.locator("main mark").count()) > 0);
+  }
+  await shot(page, `search-page-${tag}`);
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+  const opened = await page
+    .locator("[cmdk-input]")
+    .waitFor({ state: "visible", timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check("Cmd/Ctrl+K opens search", opened);
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Escape");
+  const closed = await page
+    .locator("[cmdk-input]")
+    .waitFor({ state: "hidden", timeout: 3000 })
+    .then(() => true)
+    .catch(() => false);
+  check("Esc closes search", closed);
+
+  // 10. Article: Listen opens the player (speech or the no-voice note), never by itself.
+  await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor();
+  const href = await page.locator("[data-card-id] h2 a").first().getAttribute("href");
+  await page.goto(base + href, { waitUntil: "domcontentloaded" });
+  const listen = page.getByRole("button", { name: /Listen to this story/ });
+  await listen.waitFor({ timeout: 15_000 });
+  await settle(page);
+  check("Listen does not auto-play", (await page.locator('[role="region"][aria-label="Listen to this story"]').count()) === 0);
+  await listen.click();
+  const player = page.locator('[role="region"][aria-label="Listen to this story"]');
+  await player.waitFor();
+  await page.waitForTimeout(2500);
+  const playerText = await player.innerText();
+  check("Listen opens the player", /Listening|Paused|Starting|No reading voice/.test(playerText), playerText.split("\n")[0]);
+  await shot(page, `article-listen-${tag}`);
+  await page.getByRole("button", { name: "Close the player and stop listening" }).click();
+  check("player closes", (await player.count()) === 0);
+
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  check("public endpoints called without a token", authOnPublic.length === 0, authOnPublic.slice(0, 3).join(", "));
+  await context.close();
+
+  // 11. Dark mode: home and search. (Dark mode is a signed-in feature of the site: the
+  // theme toggle is only offered to signed-in readers, so the offline demo reader is used.)
+  const dark = await newPage(vp, { dark: true, warm: false });
+  await signIn(dark.page);
+  await dark.page.locator("[data-card-id]").first().waitFor();
+  await settle(dark.page, 1000);
+  check("dark mode is applied", await dark.page.evaluate(() => document.documentElement.classList.contains("dark")));
+  await shot(dark.page, `home-dark-${tag}`);
+  await dark.page.keyboard.press("/");
+  await dark.page.locator("[cmdk-input]").waitFor();
+  await dark.page.keyboard.type("black friday", { delay: 30 });
+  await dark.page.waitForTimeout(1500);
+  await shot(dark.page, `search-dark-${tag}`);
+  await dark.context.close();
+}
+
+// 12. Signed in (offline "demo" reader): a like from a card survives a reload.
+{
+  console.log("\nsigned in (offline demo reader)");
+  const { page, context, errors, authOnPublic } = await newPage({ width: 1440, height: 900 }, { warm: false });
+  await signIn(page);
+  await page.locator("[data-card-id]").first().waitFor();
+  for (let i = 0; i < 6 && !(await page.locator('button[aria-pressed][aria-label*="this story"]').count()); i++) {
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(400);
+  }
+  const like = page.locator('button[aria-pressed][aria-label*="this story"]').first();
+  const card = await like.evaluate((el) => el.closest("[data-card-id]")?.getAttribute("data-card-id"));
+  const was = (await like.getAttribute("aria-pressed")) === "true";
+  await like.click();
+  await page.waitForTimeout(1200);
+  const sel = `[data-card-id="${card}"] button[aria-pressed][aria-label*="this story"]`;
+  check("like from a card toggles", ((await page.locator(sel).getAttribute("aria-pressed")) === "true") !== was);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("[data-card-id]").first().waitFor();
+  for (let i = 0; i < 8 && !(await page.locator(sel).count()); i++) {
+    await page.mouse.wheel(0, 2500);
+    await page.waitForTimeout(400);
+  }
+  check("the like survives a reload", ((await page.locator(sel).getAttribute("aria-pressed").catch(() => null)) === "true") !== was);
+  // Put it back as it was (in-memory stub, but keep runs repeatable).
+  await page.locator(sel).click().catch(() => {});
+  await page.waitForTimeout(800);
+  check("signed in: public endpoints still called without a token", authOnPublic.length === 0, authOnPublic.slice(0, 3).join(", "));
+  check("signed in: no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
+}
+
+await browser.close();
+stopOffline();
+
+console.log(`\nScreenshots: ${shotsDir}`);
+for (const n of notes) console.log(`note: ${n}`);
+if (failures.length) {
+  console.error(`\nui-smoke: ${failures.length} of ${results.length} checks failed:\n  - ${failures.join("\n  - ")}`);
+  process.exit(1);
+}
+console.log(`ui-smoke: all ${results.length} checks passed.`);
