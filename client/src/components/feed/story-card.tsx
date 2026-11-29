@@ -197,7 +197,7 @@ export const StoryCard = memo(function StoryCard({ card, variant, eager, showRea
           </div>
         )}
         <div className="min-w-0">
-          <Kicker card={card} label={label} className={eyebrow ? "[&>span:first-child]:text-[hsl(var(--cat-business))]" : undefined} />
+          <Kicker card={card} label={label} className={eyebrow === "Sponsored" ? "[&>span:first-child]:text-[hsl(var(--cat-business))]" : undefined} />
           {titleLink(
             "mt-2 text-balance font-display text-[25px] font-extrabold leading-[1.12] tracking-[-0.01em] text-[hsl(var(--edition-text))] group-hover:underline decoration-2 underline-offset-4 sm:text-[28px] xl:text-[32px]",
             "h2"
@@ -231,13 +231,9 @@ export const StoryCard = memo(function StoryCard({ card, variant, eager, showRea
           )}
           <Byline card={card} reading={showReadingNow} className="mt-1.5" />
         </div>
-        {showImages && (
+        {showImages && card.image && (
           <div className="relative h-[76px] w-[100px] shrink-0 overflow-hidden rounded-lg bg-[hsl(var(--edition-panel))] sm:h-[96px] sm:w-[144px]">
-            {card.image ? (
-              <CardImage url={card.image.url} alt={alt} sizes="(min-width: 640px) 144px, 100px" />
-            ) : (
-              <CardImagePlaceholder />
-            )}
+            <CardImage url={card.image.url} alt={alt} sizes="(min-width: 640px) 144px, 100px" />
           </div>
         )}
       </article>

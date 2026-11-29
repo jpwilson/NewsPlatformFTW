@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { Check, MessageCircle, Plus, Share, ThumbsUp } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { categoryColor } from "@/lib/category-colors";
+import { topicSlug } from "@shared/topics";
 import { createSlugUrl } from "@/lib/slug-utils";
 import { cn } from "@/lib/utils";
 import { ShareMenu } from "./share-menu";
@@ -60,7 +61,15 @@ export function ArticleHeader(p: Props) {
 
       {(p.category || p.location) && (
         <p className="text-[11px] font-bold uppercase leading-none tracking-[0.14em] lg:text-[12px]">
-          {p.category && <span style={{ color: categoryColor(p.category) }}>{p.category}</span>}
+          {p.category && (
+            <Link
+              href={`/topics/${topicSlug(p.category)}`}
+              className="hover:underline"
+              style={{ color: categoryColor(p.category) }}
+            >
+              {p.category}
+            </Link>
+          )}
           {p.category && p.location && (
             <span aria-hidden className="mx-2 text-[hsl(var(--edition-text-dim))]">
               ·

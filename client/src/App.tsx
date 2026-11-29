@@ -47,6 +47,8 @@ const PrivacyPage = lazyPage(() => import("@/pages/privacy-page"));
 const TermsPage = lazyPage(() => import("@/pages/terms-page"));
 const AdvertisePage = lazyPage(() => import("@/pages/advertise-page"));
 const MarketingRoutePage = lazy(() => import("@/pages/marketing-page"));
+const TopicPage = lazyPage(() => import("@/pages/topic-page"));
+const TopicsPage = lazyPage(() => import("@/pages/topics-page"));
 
 /** Route factory for the prerendered marketing pages (content in content/marketing.ts). */
 function marketingRoute(path: string) {
@@ -149,6 +151,8 @@ function Router() {
         />
         <Route path="/channels/:id" component={ChannelPage} />
         <Route path="/channels" component={ChannelsPage} />
+        <Route path="/topics/:slug" component={TopicPage} />
+        <Route path="/topics" component={TopicsPage} />
         <ProtectedRoute path="/articles/new" component={CreateArticle} />
         <ProtectedRoute path="/articles/:id/edit" component={EditArticle} />
         <Route path="/articles/:id/:slug?" component={ArticlePage} />

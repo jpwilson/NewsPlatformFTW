@@ -27,7 +27,7 @@ import {
   Image,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import {
   Select,
@@ -55,7 +55,11 @@ import {
 } from "@/components/ui/tooltip";
 import { createSlugUrl } from "@/lib/slug-utils";
 import { categoryColor } from "@/lib/category-colors";
-import { ArticleCard } from "@/components/article-card";
+import { FeedView } from "@/components/feed/feed-view";
+import { ActiveFilters, FilterPopover, SortMenu } from "@/components/feed/feed-controls";
+import { ChannelArticlesTable } from "@/components/feed/channel-articles-table";
+import { useFeedParams } from "@/hooks/use-feed-params";
+import { isDefaultView } from "@/lib/feed";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -123,27 +127,12 @@ export default function ChannelPage() {
       queryKey: [`/api/channels/${id}`],
     });
 
-  // Debug channel data when it changes
-  useEffect(() => {
-    if (channel) {
-      console.log("Channel data loaded:", channel);
-      console.log("created_at value:", channel.created_at);
-      console.log("===== IMAGE FIELDS DEBUG =====");
-      console.log("channel.bannerImage:", channel.bannerImage);
-      console.log("channel.banner_image:", channel.banner_image);
-      console.log("channel.profileImage:", channel.profileImage);
-      console.log("channel.profile_image:", channel.profile_image);
-      console.log("==============================");
-    }
-  }, [channel]);
 
-  // Fetch articles for this channel
-  const { data: articles, isLoading: loadingArticles } = useQuery<
-    ArticleWithSnakeCase[]
-  >({
-    queryKey: [`/api/channels/${id}/articles`],
-    select: (data) => data || [], // Ensure we always have an array
-  });
+  // Stories come from the paged feed (FeedView for readers, ChannelArticlesTable for the
+  // owner); the page no longer downloads every article in full.
+  const [feedParams, setFeedParams] = useFeedParams();
+  const [articleTotal, setArticleTotal] = useState<number | null>(null);
+  const onTotal = useCallback((n: number) => setArticleTotal(n), []);
 
   // Fetch draft articles for this channel (only for channel owner)
   const { data: drafts, isLoading: loadingDrafts } = useQuery<
@@ -175,18 +164,6 @@ export default function ChannelPage() {
     enabled: !!(channel?.user_id || channel?.userId),
   });
   
-  // Debug owner info
-  useEffect(() => {
-    if (channel) {
-      console.log("Channel owner ID:", channel?.user_id || channel?.userId);
-    }
-    if (ownerInfo) {
-      console.log("Owner info fetched:", ownerInfo);
-    }
-    if (ownerError) {
-      console.error("Error fetching owner info:", ownerError);
-    }
-  }, [channel, ownerInfo, ownerError]);
 
 
   const isOwner = user?.id === (channel?.user_id || channel?.userId);
@@ -197,17 +174,6 @@ export default function ChannelPage() {
       ? channel.isSubscribed
       : subscriptions?.some((sub: Channel) => sub.id === Number(id)) || false;
 
-  // Debug subscription state
-  useEffect(() => {
-    if (channel) {
-      console.log("Subscription state:", {
-        isSubscribed,
-        channelIsSubscribed: channel.isSubscribed,
-        clientDerived:
-          subscriptions?.some((sub: Channel) => sub.id === Number(id)) || false,
-      });
-    }
-  }, [channel, subscriptions, id, isSubscribed]);
 
   // Initialize edit form fields when channel data is loaded
   useEffect(() => {
@@ -246,7 +212,6 @@ export default function ChannelPage() {
       // Upload into the user's own folder (<uid>/<timestamp>_<name>); the bucket is public,
       // so the public URL is permanent.
       const imageUrl = await uploadUserImage(croppedImage, `channel-${id}-profile.jpg`);
-      console.log("Profile upload - imageUrl:", imageUrl);
 
       // Update channel with new profile image
       const response = await apiRequest("PATCH", `/api/channels/${id}`, {
@@ -258,13 +223,9 @@ export default function ChannelPage() {
       }
 
       const updatedChannelData = await response.json();
-      console.log("Profile upload - API response:", updatedChannelData);
-      console.log("Profile upload - response profileImage:", updatedChannelData.profileImage);
-      console.log("Profile upload - response profile_image:", updatedChannelData.profile_image);
 
       // Force refetch channel data
       const refetchResult = await refetchChannel();
-      console.log("Profile upload - refetched channel:", refetchResult.data);
 
       toast({
         title: "Profile image updated",
@@ -296,7 +257,6 @@ export default function ChannelPage() {
       // Upload into the user's own folder (<uid>/<timestamp>_<name>); the bucket is public,
       // so the public URL is permanent.
       const imageUrl = await uploadUserImage(file, file.name);
-      console.log("Banner upload - imageUrl:", imageUrl);
 
       // Update channel with new banner image
       const response = await apiRequest("PATCH", `/api/channels/${id}`, {
@@ -308,13 +268,9 @@ export default function ChannelPage() {
       }
 
       const updatedChannelData = await response.json();
-      console.log("Banner upload - API response:", updatedChannelData);
-      console.log("Banner upload - response bannerImage:", updatedChannelData.bannerImage);
-      console.log("Banner upload - response banner_image:", updatedChannelData.banner_image);
 
       // Force refetch channel data
       const refetchResult = await refetchChannel();
-      console.log("Banner upload - refetched channel:", refetchResult.data);
 
       toast({
         title: "Banner image updated",
@@ -393,45 +349,6 @@ export default function ChannelPage() {
     const channelSlug = selectedChannel?.slug || "";
     setLocation(createSlugUrl("/channels/", channelSlug, channelId));
   };
-
-  // Sort published articles
-  const sortedArticles = articles?.slice().sort((a, b) => {
-    const multiplier = sortOrder === "asc" ? 1 : -1;
-    if (sortField === "createdAt") {
-      const dateA =
-        a.createdAt || a.created_at
-          ? new Date(a.createdAt || a.created_at!).getTime()
-          : 0;
-      const dateB =
-        b.createdAt || b.created_at
-          ? new Date(b.createdAt || b.created_at!).getTime()
-          : 0;
-      return multiplier * (dateA - dateB);
-    } else if (sortField === "viewCount") {
-      const viewsA = Number(a.viewCount || a.view_count || 0);
-      const viewsB = Number(b.viewCount || b.view_count || 0);
-      return multiplier * (viewsA - viewsB);
-    } else if (sortField === "commentCount") {
-      const commentsA = Number(
-        a.commentCount || a.comment_count || a._count?.comments || 0
-      );
-      const commentsB = Number(
-        b.commentCount || b.comment_count || b._count?.comments || 0
-      );
-      return multiplier * (commentsA - commentsB);
-    } else if (sortField === "likeCount") {
-      const likesA = Number(
-        a.likeCount || a.like_count || a.likes || a._count?.likes || 0
-      );
-      const likesB = Number(
-        b.likeCount || b.like_count || b.likes || b._count?.likes || 0
-      );
-      return multiplier * (likesA - likesB);
-    }
-    const aValue = a[sortField] || "";
-    const bValue = b[sortField] || "";
-    return multiplier * (aValue < bValue ? -1 : 1);
-  });
 
   // Sort draft articles
   const sortedDrafts = drafts?.slice().sort((a, b) => {
@@ -631,7 +548,7 @@ export default function ChannelPage() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {(isDrafts ? drafts : sortedArticles)?.map((article) => (
+          {(isDrafts ? sortedDrafts : articles)?.map((article) => (
             <TableRow key={article.id}>
               <TableCell>
                 <Link
@@ -675,13 +592,8 @@ export default function ChannelPage() {
     );
   };
 
-  if (
-    loadingChannel ||
-    loadingArticles ||
-    (user && loadingUserChannels) ||
-    (user && loadingSubscriptions) ||
-    loadingOwner
-  ) {
+  // The header renders as soon as the channel answers; the stories load below it.
+  if (loadingChannel) {
     return (
       <div className="min-h-screen bg-background">
         <NavigationBar />
@@ -703,14 +615,8 @@ export default function ChannelPage() {
     );
   }
 
-  // Reader view uses the shared edition cards; make sure each article carries
-  // its channel for the byline.
-  const readerArticles = (articles || []).map((a) => ({
-    ...a,
-    channel:
-      (a as any).channel ??
-      ({ id: channel.id, name: channel.name, slug: channel.slug } as any),
-  }));
+  const channelId = Number(channel.id);
+  const readerParams = { ...feedParams, channels: [channelId] };
 
   return (
     <div className="min-h-screen bg-background">
@@ -1034,7 +940,7 @@ export default function ChannelPage() {
                     </TabsList>
 
                     <TabsContent value="published" className="glass-card mt-2">
-                      {renderArticles(articles)}
+                      <ChannelArticlesTable channelId={channelId} onTotal={onTotal} />
                     </TabsContent>
 
                     <TabsContent value="drafts" className="glass-card mt-2">
@@ -1043,40 +949,31 @@ export default function ChannelPage() {
                   </Tabs>
                 </>
               ) : (
-                /* Reader view: the channel as a front page, not a data table */
-                <div className="space-y-8">
-                  {readerArticles.length === 0 ? (
-                    <div className="py-16 text-center text-muted-foreground">
-                      No articles yet — subscribe to catch the first one.
+                /* Reader view: the channel as a front page, on the paged feed */
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="font-display text-xl font-bold">
+                      {articleTotal !== null ? `${articleTotal.toLocaleString()} ${articleTotal === 1 ? "story" : "stories"}` : "Stories"}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SortMenu value={feedParams} onChange={setFeedParams} />
+                      <FilterPopover value={feedParams} onChange={setFeedParams} hideChannels />
                     </div>
-                  ) : (
-                    <>
-                      <div className="border-b border-[hsl(var(--edition-border-hair))] pb-6">
-                        <ArticleCard
-                          article={readerArticles[0]}
-                          variant="hero"
-                          eager
-                          eyebrow="Latest"
-                        />
+                  </div>
+                  <ActiveFilters value={feedParams} onChange={setFeedParams} hideChannels />
+                  <FeedView
+                    params={readerParams}
+                    leadEyebrow={isDefaultView(feedParams) ? "Latest" : ""}
+                    rowsTitle={isDefaultView(feedParams) ? `More from ${channel.name}` : undefined}
+                    onTotal={onTotal}
+                    empty={
+                      <div className="py-16 text-center text-[hsl(var(--edition-text-muted))]">
+                        {isDefaultView(feedParams)
+                          ? "No articles yet — subscribe to catch the first one."
+                          : "No stories from this channel match these filters."}
                       </div>
-                      {readerArticles.length > 1 && (
-                        <div>
-                          <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            More from {channel.name}
-                          </h3>
-                          <div>
-                            {readerArticles.slice(1).map((a) => (
-                              <ArticleCard
-                                key={a.id}
-                                article={a}
-                                variant="row"
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
+                    }
+                  />
                 </div>
               )}
             </div>
@@ -1086,8 +983,8 @@ export default function ChannelPage() {
                 <h2 className="text-lg font-semibold mb-4">Channel Stats</h2>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="text-center p-3 rounded-lg bg-muted/30">
-                    <div className="text-3xl font-bold">
-                      {articles?.length || 0}
+                    <div className="text-3xl font-bold tabular-nums">
+                      {articleTotal ?? "–"}
                     </div>
                     <div className="text-xs text-muted-foreground mt-1">
                       Articles

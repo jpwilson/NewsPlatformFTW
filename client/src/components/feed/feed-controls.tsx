@@ -67,14 +67,17 @@ export function FilterPopover({
   value,
   onChange,
   hideChannels = false,
+  hideTopics = false,
 }: {
   value: FeedParams;
   onChange: (p: FeedParams) => void;
   /** Channel pages filter one channel already. */
   hideChannels?: boolean;
+  /** Topic pages filter one topic already. */
+  hideTopics?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const count = activeFilterCount(hideChannels ? { ...value, channels: [] } : value);
+  const count = activeFilterCount({ ...value, channels: hideChannels ? [] : value.channels, topics: hideTopics ? [] : value.topics });
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className={controlButton} aria-label={count ? `Filter, ${count} active` : "Filter"}>
@@ -87,7 +90,7 @@ export function FilterPopover({
         )}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-0">
-        {open && <FilterPanel value={value} onChange={onChange} hideChannels={hideChannels} />}
+        {open && <FilterPanel value={value} onChange={onChange} hideChannels={hideChannels} hideTopics={hideTopics} />}
       </PopoverContent>
     </Popover>
   );
@@ -97,13 +100,15 @@ function FilterPanel({
   value,
   onChange,
   hideChannels,
+  hideTopics,
 }: {
   value: FeedParams;
   onChange: (p: FeedParams) => void;
   hideChannels: boolean;
+  hideTopics: boolean;
 }) {
   const ids = useId();
-  const topics = useTopics();
+  const topics = useTopics(!hideTopics);
   const channels = useFeedChannels(!hideChannels);
   const [topicQuery, setTopicQuery] = useState("");
   const [channelQuery, setChannelQuery] = useState("");
@@ -124,7 +129,7 @@ function FilterPanel({
   }, [channels.data, channelQuery, value.channels]);
 
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
-  const count = activeFilterCount(hideChannels ? { ...value, channels: [] } : value);
+  const count = activeFilterCount({ ...value, channels: hideChannels ? [] : value.channels, topics: hideTopics ? [] : value.topics });
 
   return (
     <div className="max-h-[min(70vh,560px)] overflow-y-auto overscroll-contain">
@@ -134,13 +139,14 @@ function FilterPanel({
           <button
             type="button"
             className="text-[13px] font-medium text-[hsl(var(--edition-accent))] hover:underline"
-            onClick={() => onChange({ ...value, topics: [], channels: hideChannels ? value.channels : [], location: "" })}
+            onClick={() => onChange({ ...value, topics: hideTopics ? value.topics : [], channels: hideChannels ? value.channels : [], location: "" })}
           >
             Clear all
           </button>
         )}
       </div>
 
+      {!hideTopics && (
       <fieldset className="border-b border-[hsl(var(--edition-border-hair))] px-4 py-3">
         <legend className="sr-only">Topics</legend>
         <p aria-hidden className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[hsl(var(--edition-text-muted))]">
@@ -163,6 +169,7 @@ function FilterPanel({
           {topics.data && !topicList.length && <p className="py-2 text-sm text-[hsl(var(--edition-text-muted))]">No topic matches.</p>}
         </div>
       </fieldset>
+      )}
 
       {!hideChannels && (
         <fieldset className="border-b border-[hsl(var(--edition-border-hair))] px-4 py-3">
@@ -336,17 +343,20 @@ export function ActiveFilters({
   value,
   onChange,
   hideChannels = false,
+  hideTopics = false,
 }: {
   value: FeedParams;
   onChange: (p: FeedParams) => void;
   hideChannels?: boolean;
+  hideTopics?: boolean;
 }) {
-  const topics = useTopics(value.topics.length > 0);
+  const topics = useTopics(!hideTopics && value.topics.length > 0);
   const channels = useFeedChannels(!hideChannels && value.channels.length > 0);
   const topicName = (slug: string) => topics.data?.topics.find((t) => t.slug === slug)?.name ?? slug.replace(/-/g, " ");
   const channelName = (id: number) => channels.data?.find((c) => c.id === id)?.name ?? `Channel ${id}`;
   const chips: { key: string; label: string; remove: () => void }[] = [];
-  value.topics.forEach((t) =>
+  if (!hideTopics)
+    value.topics.forEach((t) =>
     chips.push({ key: `t-${t}`, label: `Topic: ${topicName(t)}`, remove: () => onChange({ ...value, topics: value.topics.filter((x) => x !== t) }) })
   );
   if (!hideChannels)
@@ -391,7 +401,16 @@ export function ActiveFilters({
       {chips.length + (sorted ? 1 : 0) > 1 && (
         <button
           type="button"
-          onClick={() => onChange({ ...value, sort: "newest", dir: "desc", topics: [], channels: hideChannels ? value.channels : [], location: "" })}
+          onClick={() =>
+            onChange({
+              ...value,
+              sort: "newest",
+              dir: "desc",
+              topics: hideTopics ? value.topics : [],
+              channels: hideChannels ? value.channels : [],
+              location: "",
+            })
+          }
           className="h-8 px-2 text-[13px] font-medium text-[hsl(var(--edition-accent))] hover:underline"
         >
           Clear all

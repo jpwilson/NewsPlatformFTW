@@ -22,8 +22,13 @@ export default defineConfig(async ({ mode }) => {
   // Where the dev server sends /api and /media (see `server.proxy` below).
   const apiTarget = process.env.NP_API_TARGET || "http://localhost:3000";
   const apiIsRemote = !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(apiTarget);
+  // Photos come from the public bucket. Under `npm run dev:offline` VITE_SUPABASE_URL is
+  // the local stub, which holds no photos, so /media then reads the public bucket
+  // directly (plain public GETs, nothing else).
+  const publicBucketOrigin = "https://mwrhaqghxatfwzsjjfrv.supabase.co";
+  const supabaseIsLocal = /^https?:\/\/(localhost|127\.0\.0\.1)/.test(process.env.VITE_SUPABASE_URL || "");
   const mediaOrigin =
-    process.env.VITE_SUPABASE_URL || "https://mwrhaqghxatfwzsjjfrv.supabase.co";
+    (!supabaseIsLocal && process.env.VITE_SUPABASE_URL) || publicBucketOrigin;
 
   return {
     plugins: [
