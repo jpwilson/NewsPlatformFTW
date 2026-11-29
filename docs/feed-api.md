@@ -317,7 +317,8 @@ GET /api/search?q=black+friday&limit=20
 
 - Words keep letters, digits, `'` and `-`; every other character is a
   separator. Every word must match (AND). Fewer than 2 characters left is
-  `400 bad_query`.
+  `400 bad_query`; a malformed `cursor` is `400 bad_cursor`. Errors are
+  `no-store`.
 - `snippet` is **plain text** (never HTML) of at most about 200 characters;
   `marks` are `[start, end)` character ranges inside `snippet` to highlight.
   Draw them by slicing the string into `<mark>` elements, never with
@@ -332,9 +333,11 @@ GET /api/search?q=black+friday&limit=20
   - `"fts"` (after the director applies
     `supabase/migrations/20261129000000_round2_search_and_indexes.sql`):
     English stemming, `"quoted phrases"` and `-exclusions`, title weighted
-    above body, a recency boost, exact `total`, `capped: false`. When it finds
-    fewer than 5 stories, title substring hits are appended (so "nvid" finds
-    "Nvidia").
+    above body, a recency boost, exact `total` (every match is counted; the
+    newest 1,000 matches are ranked), `capped: false`. When it finds fewer
+    than 5 stories, title substring hits are appended (so "nvid" finds
+    "Nvidia"). If the function is missing the API uses `"basic"` and checks
+    again after 10 minutes.
 - The page `/search` is `noindex,follow`, and `robots.txt` disallows
   `/search` for every crawler.
 
@@ -351,7 +354,9 @@ GET /api/search?q=black+friday&limit=20
 | `GET /api/articles/:id` | `Cache-Control: public, s-maxage=60, stale-while-revalidate=300` and `Vary: Authorization` when the article is published, the request has no token and no `preview` parameter; otherwise as before. |
 | `GET /api/categories` | `Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400`. |
 | `GET /api/articles/:id/comments` | Reads every comment (was cut at 1,000). |
-| `GET /api/ai/latest-stories?category=` | Matches through the article's categories (by topic slug or category name, including sub-categories) instead of the legacy text column. |
+| `GET /api/ai/latest-stories?category=` | Matches through the article's categories (by topic slug or category name, including sub-categories) instead of the legacy text column; a value that is no topic still matches the legacy column. |
+| `GET /api/user/channels` | Same rows plus `userId`; `Cache-Control: private, no-store`; no longer logs other users. |
+| Content API and editor writes | Body photos re-hosted at ingest get `width` and `height` attributes (read from the image header), so the page reserves their box. |
 
 ## Crawler pages
 
@@ -379,8 +384,27 @@ npm run dev:offline -- --no-fts             # search without the search_articles
 npm run snapshot                            # refresh node_modules/.cache/np-snapshot/tables.json (plain GETs)
 ```
 
-The exact flags, ports and what works offline are in the handover notes and
-in `scripts/dev-offline.mjs` (`--help`).
+- Ports: API `http://localhost:3999` (`--port=N`), the Supabase stand-in on
+  the port below it, Vite on 5001 (or the next free port; it prints it).
+  `--no-vite` runs the API only. Ctrl+C stops everything.
+- The stand-in caps every read at 1,000 rows like production. Writes (likes,
+  comments, new articles) work and are kept in memory until exit.
+- The SPA's own Supabase client is pointed at the stand-in, never at
+  production. Photos not held in memory are fetched from the live
+  `https://www.newsplatform.org/media/…` (plain GETs).
+- Signed in: open `<site>/api/__dev/login` to sign the browser in as the
+  seeded reader "demo" (it has reactions, follows two channels and, in the
+  synthetic seed, owns channel 2); `<site>/api/__dev/logout` signs out.
+  `--user=demo` also makes private API calls sent without a token act as
+  "demo" (handy for curl).
+- Crawler HTML: `http://localhost:3999/__crawler/topics`,
+  `/__crawler/topics/<slug>`, `/__crawler/channels/<id>`,
+  `/__crawler/articles/<id>/<slug>`.
+- It warns on the terminal when a public endpoint (`/api/feed`, `/api/home`,
+  `/api/topics`, `/api/search`) is called with an `Authorization` header.
+- Tests: `npm run test:feed` (`-- --quick` skips the 50,000-article walk),
+  `npm run test:search`. On a deployment: `node scripts/check-live.mjs
+  https://<preview>` walks the real feed, one topic and one search.
 
 ## What changed for readers
 
