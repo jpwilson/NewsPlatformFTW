@@ -67,6 +67,7 @@ import { ImageCropModal } from "@/components/image-crop-modal";
 import { usePostHog } from "@/lib/posthog";
 import { usePageView } from "@/lib/track";
 import { uploadUserImage } from "@/lib/storage-upload";
+import { useMyChannels, invalidateMyChannels } from "@/hooks/use-my-channels";
 
 type SortField =
   | "title"
@@ -156,13 +157,7 @@ export default function ChannelPage() {
   });
 
   // Fetch all channels owned by the current user
-  const { data: userChannels, isLoading: loadingUserChannels } = useQuery<
-    Channel[]
-  >({
-    queryKey: ["/api/channels"],
-    select: (channels) => channels.filter((c) => c.userId === user?.id),
-    enabled: !!user, // Only run if user is logged in
-  });
+  const { data: userChannels, isLoading: loadingUserChannels } = useMyChannels();
 
   // Fetch user's subscriptions to determine if subscribed to this channel
   const { data: subscriptions, isLoading: loadingSubscriptions } = useQuery<
@@ -351,6 +346,7 @@ export default function ChannelPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/channels/${id}`] });
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
+      invalidateMyChannels();
       setIsEditing(false);
       toast({
         title: "Channel updated",
