@@ -1,3 +1,4 @@
+import { invalidateFeed } from "@/lib/feed";
 import { useForm } from "react-hook-form";
 import {
   insertArticleSchema,
@@ -1194,7 +1195,7 @@ export function ArticleEditor({
       }
 
       // Invalidate queries to refresh the data
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       if (existingArticle) {
         queryClient.invalidateQueries({
           queryKey: [`/api/articles/${existingArticle.id}`],
@@ -1240,7 +1241,7 @@ export function ArticleEditor({
     },
     onSuccess: (data) => {
       // Invalidate the articles query to refresh the list
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
 
       toast({
         title: "Success",
@@ -1282,7 +1283,7 @@ export function ArticleEditor({
     },
     onSuccess: (data) => {
       // Invalidate the articles query to refresh the list
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       queryClient.invalidateQueries({
         queryKey: [`/api/articles/${existingArticle!.id}`],
       });

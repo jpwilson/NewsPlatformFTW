@@ -10,6 +10,7 @@ import { startReadTracking, trafficContext } from "@/lib/track";
 import type { ArticleWithSnakeCase } from "./article-types";
 import type { RelatedArticles, RelatedCard } from "./related-types";
 import { useReact, useReactionFor } from "@/lib/reactions";
+import { findCachedCard } from "@/lib/feed";
 
 async function authHeaders(): Promise<Record<string, string>> {
   try {
@@ -23,25 +24,66 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 /**
- * The article, fetched with the reader's session (so owners and admins can open drafts)
- * and with the page's `?preview=<token>` forwarded. A missing article resolves to null.
+ * The article. A published story is fetched without a token, so the CDN can serve it
+ * (GET /api/articles/:id is cached for 60 s when no token is sent); the reader's own
+ * reaction comes from the reactions store instead. A draft (404 without a token) is
+ * fetched again with the session, so owners and admins can open it, and a
+ * `?preview=<token>` link always goes with the session. A missing article is null.
  * The cache key stays `/api/articles/:id` so existing invalidations keep working.
  */
 export async function fetchArticle(
   articleId: string,
   preview?: string | null
 ): Promise<ArticleWithSnakeCase | null> {
-  const url = `/api/articles/${articleId}${preview ? `?preview=${encodeURIComponent(preview)}` : ""}`;
-  const res = await fetch(url, { headers: await authHeaders() });
+  const base = `/api/articles/${articleId}`;
+  if (!preview) {
+    const res = await fetch(base);
+    if (res.ok) return res.json();
+    if (res.status !== 404) throw new Error(`Failed to fetch article (${res.status})`);
+  }
+  const headers = await authHeaders();
+  if (!preview && !headers.Authorization) return null;
+  const res = await fetch(`${base}${preview ? `?preview=${encodeURIComponent(preview)}` : ""}`, { headers });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Failed to fetch article (${res.status})`);
   return res.json();
+}
+
+/** An article-shaped stand-in built from a feed card, so the page paints at once. */
+function cardPlaceholder(articleId: string): ArticleWithSnakeCase | undefined {
+  const card = findCachedCard(Number(articleId));
+  if (!card) return undefined;
+  return {
+    id: card.id,
+    slug: card.slug,
+    title: card.title,
+    content: "",
+    created_at: card.createdAt,
+    createdAt: card.createdAt,
+    location: card.location,
+    category: card.topic?.name ?? "",
+    categories: card.topic ? [{ id: 0, name: card.topic.name, isPrimary: true }] : [],
+    channel: card.channel ? { id: card.channel.id, name: card.channel.name, slug: card.channel.slug } : undefined,
+    channel_id: card.channel?.id,
+    images: card.image ? [{ imageUrl: card.image.url, caption: card.image.alt, order: 0 }] : [],
+    likes: card.likes,
+    dislikes: card.dislikes,
+    viewCount: card.views,
+    _count: { comments: card.comments },
+    published: true,
+    __placeholder: true,
+  } as unknown as ArticleWithSnakeCase;
+}
+
+export function isPlaceholderArticle(a: ArticleWithSnakeCase | null | undefined): boolean {
+  return !!(a as { __placeholder?: boolean } | null | undefined)?.__placeholder;
 }
 
 export function useArticle(articleId: string) {
   return useQuery<ArticleWithSnakeCase | null>({
     queryKey: [`/api/articles/${articleId}`],
     enabled: !!articleId,
+    placeholderData: () => cardPlaceholder(articleId),
     queryFn: () =>
       fetchArticle(
         articleId,
@@ -59,7 +101,8 @@ export function useRecordView(article: ArticleWithSnakeCase | null | undefined) 
   const [viewCount, setViewCount] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!article?.id || !article.slug || recorded.current === article.id) return;
+    // Views are counted on the real article only, never on the card placeholder.
+    if (!article?.id || !article.slug || isPlaceholderArticle(article) || recorded.current === article.id) return;
     recorded.current = article.id;
 
     trackEvent("article_viewed", {

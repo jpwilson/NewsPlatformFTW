@@ -1,3 +1,4 @@
+import { invalidateFeed } from "@/lib/feed";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Channel } from "@shared/schema";
@@ -305,7 +306,7 @@ export default function ArticleEditMode({
       queryClient.invalidateQueries({
         queryKey: [`/api/articles/${articleId}`],
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       setIsEditing(false);
       setIsSaving(false);
       toast({
@@ -470,7 +471,7 @@ export default function ArticleEditMode({
       queryClient.invalidateQueries({
         queryKey: [`/api/articles/${articleId}`],
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       setIsEditing(false);
       setIsSaving(false);
       setIsUploadingImages(false);

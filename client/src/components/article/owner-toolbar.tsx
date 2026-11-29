@@ -1,3 +1,4 @@
+import { invalidateFeed } from "@/lib/feed";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -38,7 +39,7 @@ export function OwnerToolbar({
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: [`/api/articles/${articleId}`] });
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       toast({
         title: `Article ${data.published ? "published" : "moved to drafts"}`,
         description: `The article has been ${data.published ? "published" : "moved to your drafts"}.`,
@@ -55,7 +56,7 @@ export function OwnerToolbar({
       return await response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       setLocation("/");
       toast({ title: "Article deleted", description: "The article has been deleted." });
     },

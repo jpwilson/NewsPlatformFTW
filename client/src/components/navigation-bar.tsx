@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/collapsible";
 import { createSlugUrl } from "@/lib/slug-utils";
 import { useMyChannels } from "@/hooks/use-my-channels";
+import { useFeedChannels } from "@/lib/feed";
 
 export function NavigationBar({
   hideAuthButtons = false,
@@ -144,10 +145,7 @@ export function NavigationBar({
 
   // Popular channels for the phone menu, fetched only when the menu is opened.
   const [menuOpen, setMenuOpen] = useState(false);
-  const { data: popularChannels } = useQuery<Channel[]>({
-    queryKey: ["/api/channels"],
-    enabled: menuOpen,
-  });
+  const { data: popularChannels } = useFeedChannels(menuOpen);
 
   const handleLogout = () => {
     // Reset theme appearance to light mode on logout, but don't clear the preference

@@ -16,6 +16,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { PostHogProvider, usePostHog } from "@/lib/posthog";
 import { useAuth } from "@/hooks/use-auth";
 import { ScrollManager } from "@/lib/scroll-restoration";
+import { useMyReactionsSync } from "@/lib/feed";
 
 /** A route component that loads its page on demand (ProtectedRoute expects a plain component). */
 function lazyPage(load: () => Promise<{ default: () => JSX.Element | null }>) {
@@ -97,6 +98,12 @@ function ArticleRedirect() {
   return <div>Redirecting...</div>;
 }
 
+/** Loads the signed-in reader's reactions once per session (overlaid on every card). */
+function MyReactionsSync() {
+  useMyReactionsSync();
+  return null;
+}
+
 // PageViewTracker component to track pageviews on route changes
 function PageViewTracker() {
   const [location] = useLocation();
@@ -127,6 +134,7 @@ function Router() {
     <>
       <PageViewTracker />
       <ScrollManager />
+      <MyReactionsSync />
       <Suspense fallback={<RouteFallback />}>
       <Switch>
         <Route path="/" component={HomePage} />

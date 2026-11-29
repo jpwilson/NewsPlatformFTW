@@ -18,6 +18,7 @@ import { ListenPlayer } from "@/components/article/listen-player";
 import { useArticleSpeech } from "@/components/article/use-article-speech";
 import { listenMinutes } from "@/lib/speech";
 import {
+  isPlaceholderArticle,
   useArticle,
   useChannelFollow,
   useReaction,
@@ -123,6 +124,8 @@ export default function ArticlePage() {
     );
   }
 
+  // Painted from the feed card while the full story loads: header now, body next.
+  const placeholder = isPlaceholderArticle(article);
   const isOwner = !!user && (article.userId === user.id || article.user_id === user.id);
   const isDraft = article.status === "draft" || article.published === false;
   const reads = liveViews ?? (article.viewCount || article.view_count || 0);
@@ -230,7 +233,7 @@ export default function ArticlePage() {
                 followPending={follow.pending}
                 onFollow={follow.toggle}
                 shareText={excerpt}
-                listenSlot={<ListenButton speech={speech} minutes={listenMins} />}
+                listenSlot={placeholder ? null : <ListenButton speech={speech} minutes={listenMins} />}
                 ownerSlot={
                   isOwner ? (
                     <OwnerToolbar
@@ -245,9 +248,9 @@ export default function ArticlePage() {
                 }
               />
               {hero}
-              <ArticleBody html={media.bodyHtml} />
+              {placeholder ? <BodySkeleton /> : <ArticleBody html={media.bodyHtml} />}
             </article>
-            <ArticleEnd
+            {!placeholder && <ArticleEnd
               articleId={article.id}
               title={article.title}
               shareText={excerpt}
@@ -270,7 +273,7 @@ export default function ArticlePage() {
               reaction={reaction}
               follow={follow}
               onCommentsLoaded={setLiveCommentCount}
-            />
+            />}
           </main>
         )}
         <SiteFooter />
@@ -286,6 +289,17 @@ export default function ArticlePage() {
         description={authPrompt || ""}
       />
     </LightboxProvider>
+  );
+}
+
+function BodySkeleton() {
+  const bar = "h-4 rounded bg-[hsl(var(--edition-panel))] dark:bg-[hsl(var(--muted))]";
+  return (
+    <div className="mx-auto mt-8 max-w-[720px] space-y-3 px-4 motion-safe:animate-pulse lg:mt-10" aria-busy="true" aria-label="Loading story">
+      {["w-full", "w-11/12", "w-full", "w-4/5", "w-full", "w-2/3"].map((w, i) => (
+        <div key={i} className={`${bar} ${w}`} />
+      ))}
+    </div>
   );
 }
 
