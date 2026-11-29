@@ -288,8 +288,8 @@ if (!read("index.html")?.includes('href="/latest"')) fail("footer", "the static 
 // The scheduled monitor (SEO.md, "Monitoring"): it must run the full check.
 const workflow = path.resolve(__dirname, "..", ".github", "workflows", "site-health.yml");
 const wf = fs.existsSync(workflow) ? fs.readFileSync(workflow, "utf8") : "";
-if (!/node scripts\/check-live\.mjs/.test(wf) || /--baseline|CHECK_BASELINE/.test(wf) || !/cron:/.test(wf))
-  fail(".github/workflows/site-health.yml", "must run node scripts/check-live.mjs on a schedule, without --baseline");
+if (!/node scripts\/check-live\.mjs/.test(wf) || /--baseline|CHECK_BASELINE|--before-round2/.test(wf) || !/cron:/.test(wf))
+  fail(".github/workflows/site-health.yml", "must run node scripts/check-live.mjs on a schedule, without --baseline or --before-round2");
 else ok(".github/workflows/site-health.yml runs the full live check on a schedule");
 
 console.log("\nHTTP responses (scripts/serve-dist.mjs):");
