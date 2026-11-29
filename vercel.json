@@ -87,6 +87,15 @@
           "value": "text/plain; charset=utf-8"
         }
       ]
+    },
+    {
+      "source": "/search",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, follow"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -285,6 +294,18 @@
     },
     {
       "source": "/advertise",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/topics",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/topics/:slug",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/search",
       "destination": "/app.html"
     },
     {
