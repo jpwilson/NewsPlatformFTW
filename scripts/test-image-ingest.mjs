@@ -26,6 +26,17 @@ const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 const JPEG2 = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), Buffer.alloc(200, 9)]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 3)]);
 
+/* Real headers (round 2: image dimensions at ingest). */
+const u16be = (n) => Buffer.from([(n >> 8) & 255, n & 255]);
+const u32be = (n) => Buffer.from([(n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
+const DIM_PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), u32be(13), Buffer.from("IHDR"), u32be(640), u32be(480), Buffer.alloc(40, 1)]);
+const DIM_GIF = Buffer.concat([Buffer.from("GIF89a"), Buffer.from([0x40, 0x01, 0xc8, 0x00]), Buffer.alloc(20)]); // 320 x 200
+const exif = Buffer.concat([Buffer.from("Exif\0\0MM\0*"), u32be(8), u16be(1), u16be(0x0112), u16be(3), u32be(1), u16be(6), u16be(0), u32be(0)]);
+const sof = Buffer.concat([Buffer.from([0xff, 0xc0]), u16be(17), Buffer.from([8]), u16be(600), u16be(800), Buffer.alloc(10)]);
+const ROT_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), u16be(exif.length + 2), exif, sof, Buffer.alloc(50)]); // 800x600 stored, rotated 90°
+const PLAIN_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), u16be(16), Buffer.from("JFIF\0"), Buffer.alloc(9), sof, Buffer.alloc(50)]);
+const DIM_WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8X"), Buffer.alloc(4), Buffer.alloc(4), Buffer.from([0x7f, 0x07, 0x00]), Buffer.from([0x37, 0x04, 0x00]), Buffer.alloc(20)]); // 1920 x 1080
+
 let hits = {};
 const images = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
@@ -38,6 +49,9 @@ const images = http.createServer((req, res) => {
     case "/a.jpg": return send(200, "image/jpeg", JPEG);
     case "/b.jpg": return send(200, "image/jpeg", JPEG2);
     case "/p.png": return send(200, "image/png", PNG);
+    case "/dims.png": return send(200, "image/png", DIM_PNG);
+    case "/rot.jpg": return send(200, "image/jpeg", ROT_JPEG);
+    case "/plain.jpg": return send(200, "image/jpeg", PLAIN_JPEG);
     case "/same-bytes.jpg": return send(200, "image/jpeg", JPEG);
     case "/html.jpg": return send(200, "image/jpeg", "<html><script>alert(1)</script></html>");
     case "/svg": return send(200, "image/svg+xml", "<svg/>");
@@ -144,6 +158,28 @@ console.log("\ningestArticleMedia:");
   check("failed body image is a warning", r.warnings.some((w) => w.field === "content" && w.reason === "download_failed"), r.warnings);
   check("failed attached image is a failure", r.failures.length === 1 && r.failures[0].field === "gallery[1]" && r.failures[0].reason === "unsupported_type", r.failures);
   check("relative /media body image untouched", r.html.includes('src="/media/c/already.jpg"'));
+}
+
+console.log("\nimage dimensions (imageSize, width/height at ingest):");
+{
+  const z = ingest.imageSize;
+  check("PNG", JSON.stringify(z(DIM_PNG)) === '{"width":640,"height":480}', z(DIM_PNG));
+  check("GIF", JSON.stringify(z(DIM_GIF)) === '{"width":320,"height":200}', z(DIM_GIF));
+  check("JPEG", JSON.stringify(z(PLAIN_JPEG)) === '{"width":800,"height":600}', z(PLAIN_JPEG));
+  check("JPEG with EXIF rotation 90°: displayed size", JSON.stringify(z(ROT_JPEG)) === '{"width":600,"height":800}', z(ROT_JPEG));
+  check("WebP (VP8X)", JSON.stringify(z(DIM_WEBP)) === '{"width":1920,"height":1080}', z(DIM_WEBP));
+  check("junk → null", z(Buffer.from("<html>")) === null && z(JPEG) === null && z(Buffer.alloc(0)) === null);
+  const html =
+    `<figure><img src="${IMG}/dims.png" alt="P"></figure>` +
+    `<img src="${IMG}/rot.jpg" alt="R" />` +
+    `<img src="${IMG}/plain.jpg" width="100">` +
+    `<img src="${IMG}/a.jpg">`;
+  const r = await ingest.ingestArticleMedia(sb, { attached: [], html, supabaseUrl: stub.url });
+  check("re-hosted body image gets width and height", /<img src="[^"]+" alt="P" width="640" height="480">/.test(r.html), r.html);
+  check("self-closing tag keeps its slash, rotation respected", /<img src="[^"]+" alt="R" width="600" height="800" \/>/.test(r.html), r.html);
+  check("an existing width is left alone", /<img src="[^"]+" width="100">/.test(r.html) && !/width="100" height=/.test(r.html), r.html);
+  const lastTag = r.html.match(/<img\b[^>]*>/g).pop();
+  check("unknown size (header without dimensions): no attributes added", !/width|height/.test(lastTag), lastTag);
 }
 
 console.log("\nparseImageFields:");
