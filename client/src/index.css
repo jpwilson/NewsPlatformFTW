@@ -295,6 +295,16 @@
     cursor: zoom-in;
   }
 
+  /* Listen: the block being read aloud */
+  .article-body [data-speaking] {
+    box-shadow: -14px 0 0 -11px hsl(var(--edition-accent));
+    background: linear-gradient(90deg, hsl(var(--edition-accent) / 0.06), transparent 70%);
+    border-radius: 2px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .article-body [data-speaking] { transition: background 200ms ease; }
+  }
+
   /* Callouts */
   .article-body .callout {
     margin: 1.75rem 0;

@@ -13,6 +13,10 @@ import { ArticleHero } from "@/components/article/article-hero";
 import { ArticleBody } from "@/components/article/article-body";
 import { ArticleEnd } from "@/components/article/article-end";
 import { OwnerToolbar } from "@/components/article/owner-toolbar";
+import { ListenButton } from "@/components/article/listen-button";
+import { ListenPlayer } from "@/components/article/listen-player";
+import { useArticleSpeech } from "@/components/article/use-article-speech";
+import { listenMinutes } from "@/lib/speech";
 import {
   useArticle,
   useChannelFollow,
@@ -86,6 +90,15 @@ export default function ArticlePage() {
   );
   const minutes = useMemo(() => readMinutes(media.bodyHtml), [media.bodyHtml]);
   const excerpt = useMemo(() => deriveExcerpt(media.bodyHtml), [media.bodyHtml]);
+  const listenMins = useMemo(() => {
+    const words = media.bodyHtml.replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
+    return listenMinutes(words);
+  }, [media.bodyHtml]);
+  const speech = useArticleSpeech({
+    title: article?.title || "",
+    dek: media.dek,
+    getRoot: () => document.querySelector("main article .article-body"),
+  });
 
   if (isLoading) return <ArticleSkeleton />;
 
@@ -217,12 +230,16 @@ export default function ArticlePage() {
                 followPending={follow.pending}
                 onFollow={follow.toggle}
                 shareText={excerpt}
+                listenSlot={<ListenButton speech={speech} minutes={listenMins} />}
                 ownerSlot={
                   isOwner ? (
                     <OwnerToolbar
                       articleId={articleId}
                       isDraft={isDraft}
-                      onEdit={() => setIsEditing(true)}
+                      onEdit={() => {
+                        speech.close();
+                        setIsEditing(true);
+                      }}
                     />
                   ) : null
                 }
@@ -257,7 +274,10 @@ export default function ArticlePage() {
           </main>
         )}
         <SiteFooter />
+        {/* Keeps the footer clear of the docked player. */}
+        {speech.active && !isEditing && <div aria-hidden className="h-[76px]" />}
       </div>
+      {!isEditing && <ListenPlayer speech={speech} />}
 
       <AuthDialog
         open={!!authPrompt}

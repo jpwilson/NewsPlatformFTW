@@ -36,6 +36,8 @@ interface Props {
   shareText?: string;
   /** Owner-only toolbar, rendered above the kicker. */
   ownerSlot?: ReactNode;
+  /** The Listen button: first item of the action row. */
+  listenSlot?: ReactNode;
 }
 
 const iconButton =
@@ -143,6 +145,7 @@ export function ArticleHeader(p: Props) {
         )}
 
         <div className="flex basis-full items-center justify-end gap-0.5 sm:ml-auto sm:basis-auto">
+          {p.listenSlot && <div className="mr-auto sm:mr-1.5">{p.listenSlot}</div>}
           <ShareMenu
             title={p.title}
             text={p.shareText}
