@@ -1,8 +1,9 @@
 # robots.txt for NewsPlatform — https://www.newsplatform.org
 #
 # Every public page (home, marketing pages, channels, articles) is crawlable.
-# Only signed-in app surfaces and the JSON API routes are disallowed, except
-# /api/ai/, the public read-only endpoint advertised to AI agents.
+# Only signed-in app surfaces, site search results (/search) and the JSON API
+# routes are disallowed, except /api/ai/, the public read-only endpoint
+# advertised to AI agents.
 # Each named group repeats the disallow list, because a crawler that
 # matches a specific group ignores the `*` group entirely.
 
@@ -20,6 +21,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -37,6 +39,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -52,6 +55,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -67,6 +71,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -82,6 +87,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -97,6 +103,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -112,6 +119,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -127,6 +135,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -144,6 +153,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -159,6 +169,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -174,6 +185,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -189,6 +201,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -204,6 +217,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -219,6 +233,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -236,6 +251,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -251,6 +267,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -266,6 +283,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -281,6 +299,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -296,6 +315,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -311,6 +331,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 
@@ -326,6 +347,7 @@ Disallow: /articles/*/edit
 Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
+Disallow: /search
 Allow: /api/ai/
 Disallow: /api/
 

@@ -170,6 +170,7 @@ checkFile("robots.txt", [
   ["Applebot not explicitly allowed", (b) => /User-agent: Applebot/.test(b)],
   ["blanket Disallow: / present", (b) => !/^Disallow: \/$/m.test(b)],
   ["no Sitemap: line for the news sitemap", (b) => b.includes(`Sitemap: ${SITE}/news-sitemap.xml`)],
+  ["a group does not disallow /search (search results are never indexed)", (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) => g.includes("Disallow: /search"))],
   [
     "a group lacks `Allow: /api/ai/` directly before `Disallow: /api/` (the AI endpoint must stay reachable)",
     (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) => {
@@ -185,6 +186,7 @@ checkFile("llms.txt", [
   ["too short", (b) => b.length > 500],
   ["does not link the key pages", (b) => b.includes(`${SITE}/faq`)],
   ["does not link /latest (the crawlable archive)", (b) => b.includes(`${SITE}/latest`)],
+  ["does not link /topics", (b) => b.includes(`${SITE}/topics`)],
   ["still calls the product an aggregator", (b) => !/is an independent news aggregator/.test(b)],
 ]);
 
