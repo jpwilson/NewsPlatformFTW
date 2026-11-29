@@ -18,6 +18,8 @@ import {
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
 import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
 import { recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
+import { registerFeedRoutes } from "./_lib/feed.js";
+import { registerTopicRoutes } from "./_lib/topics.js";
 import {
   LIST_COLUMNS,
   NEWS_WINDOW_HOURS,
@@ -497,6 +499,11 @@ installJsonImageRewrite(app);
 
 // Analytics routes (GET /api/v1/admin/analytics, POST /api/t); see the module.
 registerAnalyticsRoutes(app, { supabase, getSupabaseUid, isAdminUser });
+
+// Feed, home, topics (round 2; contract in docs/feed-api.md). Public routes
+// there never read Authorization, so their responses are shared by the CDN.
+registerFeedRoutes(app, { supabase, authenticateUser, getHomepageSettings });
+registerTopicRoutes(app, { supabase });
 
 // Add CORS middleware with dynamic origin
 app.use((req, res, next) => {
@@ -5587,6 +5594,17 @@ function validateHomepageSettingsBody(body: any): string | null {
   )
     return "Invalid showReadingNow";
   return null;
+}
+
+/** The homepage settings row, mapped (defaults when there is none). */
+async function getHomepageSettings() {
+  const { data, error } = await supabase
+    .from("homepage_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) throw error;
+  return mapHomepageSettingsRow(data);
 }
 
 // Get homepage algorithm settings (public)
