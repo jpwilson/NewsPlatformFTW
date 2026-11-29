@@ -1,7 +1,6 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import { Check, Plus, Share, ThumbsDown, ThumbsUp } from "lucide-react";
-import { CommentSection } from "@/components/comment-section";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useLightbox, type LightboxSlide } from "@/components/lightbox/lightbox-context";
 import { queryClient } from "@/lib/queryClient";
@@ -12,6 +11,12 @@ import { ShareMenu } from "./share-menu";
 import { ReadNextCard, StoryGrid } from "./related-cards";
 import { fetchArticle } from "./use-article";
 import type { RelatedArticles } from "./related-types";
+
+// The comment form brings its form and validation libraries (about 90 KB), so it loads
+// on demand; the section keeps its id so #comments links still land here.
+const CommentSection = lazy(() =>
+  import("@/components/comment-section").then((m) => ({ default: m.CommentSection }))
+);
 
 interface EndChannel {
   id: number;
@@ -213,7 +218,9 @@ export function ArticleEnd(p: Props) {
 
       {!p.isDraft && (
         <section id="comments" aria-label="Comments" className="mx-auto mt-12 max-w-[720px] scroll-mt-24 px-4">
-          <CommentSection articleId={p.articleId} onCommentsLoaded={p.onCommentsLoaded} />
+          <Suspense fallback={<div className="min-h-[160px]" aria-busy="true" />}>
+            <CommentSection articleId={p.articleId} onCommentsLoaded={p.onCommentsLoaded} />
+          </Suspense>
         </section>
       )}
 

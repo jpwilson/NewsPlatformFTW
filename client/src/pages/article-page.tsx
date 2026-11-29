@@ -35,7 +35,7 @@ import {
   sortImages,
   toMediaUrl,
 } from "@shared/article-media";
-import { SITE_URL } from "@/content/marketing";
+import { SITE_URL } from "@/content/site";
 
 // The owner's inline editor is only downloaded when Edit is pressed.
 const ArticleEditMode = lazy(() => import("@/components/article/article-edit-mode"));

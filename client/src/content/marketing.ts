@@ -1,7 +1,7 @@
 /**
  * Single source of truth for NewsPlatform's public marketing pages.
  *
- * This module has **no imports** on purpose: it is consumed both by the React
+ * This module imports only ./site (itself import-free) on purpose: it is consumed both by the React
  * app (client/src/pages/marketing-page.tsx) and by the build-time prerenderer
  * (scripts/prerender.ts, run with tsx after `vite build`). Both render the
  * exact same HTML, so crawlers and humans see identical content.
@@ -10,7 +10,8 @@
  * general, publicly published, hedged and dated.
  */
 
-export const SITE_URL = "https://www.newsplatform.org";
+import { SITE_URL, ONE_LINER, FOOTER_LINKS } from "./site";
+export { SITE_URL };
 export const LAST_UPDATED = "October 2026";
 export const LAST_UPDATED_ISO = "2026-10-21";
 
@@ -56,28 +57,7 @@ export interface MarketingPage {
 
 /* ------------------------------------------------------- shared link lists */
 
-export const FOOTER_LINKS: { label: string; path: string }[] = [
-  { label: "Home", path: "/" },
-  { label: "About", path: "/about" },
-  { label: "How it works", path: "/how-it-works" },
-  { label: "For writers", path: "/for-writers" },
-  { label: "FAQ", path: "/faq" },
-  { label: "Compare", path: "/compare" },
-  { label: "vs Substack", path: "/compare/substack" },
-  { label: "vs Medium", path: "/compare/medium" },
-  { label: "vs Ghost", path: "/compare/ghost" },
-  { label: "Alternatives", path: "/alternatives" },
-  { label: "Channels", path: "/channels" },
-  { label: "Latest stories", path: "/latest" },
-  { label: "Content API", path: "/api" },
-  { label: "Advertise", path: "/advertise" },
-  { label: "Privacy", path: "/privacy" },
-  { label: "Terms", path: "/terms" },
-];
-
-/** The one-sentence definition reused across pages, llms.txt and JSON-LD. */
-export const ONE_LINER =
-  "NewsPlatform is a free, independent news publishing platform where writers, newsrooms and organisations run their own channels, publish articles, and readers follow the channels they trust.";
+export { FOOTER_LINKS, ONE_LINER };
 
 const CATEGORIES =
   "Politics, Business, Tech, AI, Science, Sports, Culture, Lifestyle, Education, Environment, Opinion and Law";

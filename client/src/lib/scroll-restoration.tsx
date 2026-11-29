@@ -58,17 +58,30 @@ function ensureEntryKey(): string {
   return key;
 }
 
-function scrollToHash(hash: string): boolean {
-  if (!hash || hash === "#") return false;
+function findHashTarget(hash: string): HTMLElement | null {
+  if (!hash || hash === "#") return null;
   let id = hash.slice(1);
   try {
     id = decodeURIComponent(id);
   } catch {
     /* keep it raw */
   }
-  const el = document.getElementById(id);
-  if (!el) return false;
-  el.scrollIntoView();
+  return document.getElementById(id);
+}
+
+/**
+ * Scrolls to the #hash target, waiting up to 2 s for it to render (article comments
+ * arrive after the story). Returns false when there is no hash at all.
+ */
+function scrollToHash(hash: string): boolean {
+  if (!hash || hash === "#") return false;
+  const started = performance.now();
+  const tick = () => {
+    const el = findHashTarget(hash);
+    if (el) return el.scrollIntoView();
+    if (performance.now() - started < 2000) requestAnimationFrame(tick);
+  };
+  tick();
   return true;
 }
 
@@ -140,7 +153,8 @@ export function ScrollManager() {
       return;
     }
     if (!pathChanged) return; // a filter or sort change keeps the reader's place
-    if (!scrollToHash(window.location.hash)) window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+    scrollToHash(window.location.hash);
   }, [path, search]);
 
   return null;

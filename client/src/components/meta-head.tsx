@@ -1,5 +1,5 @@
 import { Helmet } from "react-helmet-async";
-import { SITE_URL } from "@/content/marketing";
+import { SITE_URL } from "@/content/site";
 
 interface MetaHeadProps {
   title: string;

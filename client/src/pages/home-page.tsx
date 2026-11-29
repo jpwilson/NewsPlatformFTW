@@ -4,8 +4,8 @@ import { ArticleCard } from "@/components/article-card";
 import { ChannelCard } from "@/components/channel-card";
 import { NavigationBar } from "@/components/navigation-bar";
 import { SiteFooter } from "@/components/site-footer";
-import { SeoHead } from "@/components/seo-head";
-import { PAGES_BY_PATH, renderPageHtml } from "@/content/marketing";
+import { Helmet } from "react-helmet-async";
+import { HOME_DESCRIPTION, HOME_TITLE } from "@/content/site";
 import { CategoryRibbon } from "@/components/category-ribbon";
 import { MarketTicker } from "@/components/market-ticker";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,9 @@ import {
   MapPin,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
+
+const HomeAbout = lazy(() => import("@/components/home-about"));
 import { apiRequest } from "@/lib/queryClient";
 import {
   DropdownMenu,
@@ -542,7 +544,10 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <SeoHead page={PAGES_BY_PATH["/"]} />
+      <Helmet>
+        <title>{HOME_TITLE}</title>
+        <meta name="description" content={HOME_DESCRIPTION} />
+      </Helmet>
       <NavigationBar selectedChannelId={user ? selectedChannelId : undefined} />
 
       {/* Market Ticker */}
@@ -1146,18 +1151,11 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Crawler-visible description of what NewsPlatform is. Rendered from the
-          same source as the prerendered static homepage (see
-          client/src/content/marketing.ts and scripts/prerender.ts). */}
-      <section className="mt-12 border-t border-[hsl(var(--edition-border-hair))]">
-        <div className="container mx-auto max-w-3xl px-4 py-10">
-          <div
-            dangerouslySetInnerHTML={{
-              __html: renderPageHtml(PAGES_BY_PATH["/"], { demoteH1: true }),
-            }}
-          />
-        </div>
-      </section>
+      {/* Crawler-visible description of what NewsPlatform is (same source as the
+          prerendered static homepage), loaded after the feed. */}
+      <Suspense fallback={null}>
+        <HomeAbout />
+      </Suspense>
 
       <SiteFooter />
     </div>

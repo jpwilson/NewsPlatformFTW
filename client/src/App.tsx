@@ -8,17 +8,8 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { ProtectedRoute } from "./lib/protected-route";
 import { AdminRouteGuard, ApiAccessRouteGuard } from "@/components/admin-route-guard";
 import NotFound from "@/pages/not-found";
-import AuthPage from "@/pages/auth-page";
 import HomePage from "@/pages/home-page";
 import ArticlePage from "@/pages/article-page";
-import ChannelPage from "@/pages/channel-page";
-import ChannelsPage from "@/pages/channels-page";
-import AuthCallback from "./pages/auth-callback";
-import ProfilePage from "./pages/profile-page";
-import PrivacyPage from "@/pages/privacy-page";
-import TermsPage from "@/pages/terms-page";
-import AdvertisePage from "@/pages/advertise-page";
-import { marketingRoute } from "@/pages/marketing-page";
 import { Analytics } from "@vercel/analytics/react";
 import { HelmetProvider } from "react-helmet-async";
 import { lazy, Suspense, useEffect } from "react";
@@ -27,7 +18,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ScrollManager } from "@/lib/scroll-restoration";
 
 /** A route component that loads its page on demand (ProtectedRoute expects a plain component). */
-function lazyPage(load: () => Promise<{ default: () => JSX.Element }>) {
+function lazyPage(load: () => Promise<{ default: () => JSX.Element | null }>) {
   const Page = lazy(load);
   return function LazyPage() {
     return <Page />;
@@ -43,6 +34,25 @@ const ManageSubscribersPage = lazyPage(() => import("@/pages/manage-subscribers"
 const AdminPage = lazyPage(() => import("@/pages/admin-page"));
 const ApiKeysPage = lazyPage(() => import("@/pages/api-keys-page"));
 const ApiDocsPage = lazyPage(() => import("@/pages/api-docs-page"));
+
+// Reader pages other than home and article also load on demand (round 2: the main
+// bundle carries only what the first screen of / and /articles/:id needs).
+const AuthPage = lazyPage(() => import("@/pages/auth-page"));
+const ChannelPage = lazyPage(() => import("@/pages/channel-page"));
+const ChannelsPage = lazyPage(() => import("@/pages/channels-page"));
+const AuthCallback = lazyPage(() => import("@/pages/auth-callback"));
+const ProfilePage = lazyPage(() => import("@/pages/profile-page"));
+const PrivacyPage = lazyPage(() => import("@/pages/privacy-page"));
+const TermsPage = lazyPage(() => import("@/pages/terms-page"));
+const AdvertisePage = lazyPage(() => import("@/pages/advertise-page"));
+const MarketingRoutePage = lazy(() => import("@/pages/marketing-page"));
+
+/** Route factory for the prerendered marketing pages (content in content/marketing.ts). */
+function marketingRoute(path: string) {
+  return function MarketingRoute() {
+    return <MarketingRoutePage path={path} />;
+  };
+}
 
 function RouteFallback() {
   return (
