@@ -24,6 +24,7 @@ import { HelmetProvider } from "react-helmet-async";
 import { lazy, Suspense, useEffect } from "react";
 import { PostHogProvider, usePostHog } from "@/lib/posthog";
 import { useAuth } from "@/hooks/use-auth";
+import { ScrollManager } from "@/lib/scroll-restoration";
 
 /** A route component that loads its page on demand (ProtectedRoute expects a plain component). */
 function lazyPage(load: () => Promise<{ default: () => JSX.Element }>) {
@@ -115,6 +116,7 @@ function Router() {
   return (
     <>
       <PageViewTracker />
+      <ScrollManager />
       <Suspense fallback={<RouteFallback />}>
       <Switch>
         <Route path="/" component={HomePage} />
