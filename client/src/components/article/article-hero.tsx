@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Expand } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLightbox, type LightboxSlide } from "@/components/lightbox/lightbox-context";
+import { responsiveImage } from "@/lib/responsive-image";
 
 type Shape = "landscape" | "portrait" | "small";
 
@@ -15,8 +16,13 @@ export function ArticleHero({ slide, total }: { slide: LightboxSlide; total: num
   const { open } = useLightbox();
   const [shape, setShape] = useState<Shape>("landscape");
   const [failed, setFailed] = useState(false);
+  const [useSrcSet, setUseSrcSet] = useState(true);
 
   if (failed) return null;
+  // `src` stays the slide's own URL (the photo viewer matches by it); Wikimedia photos
+  // also offer smaller copies for phones.
+  const sized = responsiveImage(slide.src, "(min-width: 1040px) 1040px, 100vw");
+  const srcSet = useSrcSet ? sized.srcSet : undefined;
 
   return (
     <figure
@@ -41,6 +47,8 @@ export function ArticleHero({ slide, total }: { slide: LightboxSlide; total: num
         )}
         <img
           src={slide.src}
+          srcSet={srcSet}
+          sizes={srcSet ? sized.sizes : undefined}
           alt={slide.alt || slide.caption || ""}
           {...{ fetchpriority: "high" }}
           decoding="async"
@@ -49,7 +57,7 @@ export function ArticleHero({ slide, total }: { slide: LightboxSlide; total: num
             if (h > w * 1.05) setShape("portrait");
             else if (w < 800) setShape("small");
           }}
-          onError={() => setFailed(true)}
+          onError={() => (srcSet ? setUseSrcSet(false) : setFailed(true))}
           className={cn(
             "relative block w-full transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.015]",
             shape === "portrait"

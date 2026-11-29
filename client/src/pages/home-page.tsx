@@ -989,6 +989,7 @@ export default function HomePage() {
                     <ArticleCard
                       article={heroArticle}
                       variant="hero"
+                      eager
                       showReadingNow={algo.showReadingNow}
                       eyebrow={
                         algo.heroMode === "manual_sponsored" &&

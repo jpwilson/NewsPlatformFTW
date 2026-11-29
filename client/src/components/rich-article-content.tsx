@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { sanitizeArticleHtml } from "@/lib/sanitize-article-html";
+import { enhanceBodyImages } from "@/lib/responsive-image";
 
 /**
  * Renders rich article HTML (produced by the markdown pipeline — see
@@ -24,8 +25,9 @@ export function RichArticleContent({
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Article bodies are author-supplied, so they go through the same allowlist
-  // the crawler prerenderer uses (shared/article-html-policy.js).
-  const safeHtml = useMemo(() => sanitizeArticleHtml(html), [html]);
+  // the crawler prerenderer uses (shared/article-html-policy.js). Lazy loading and
+  // Wikimedia `srcset` are added afterwards, so the allowlist itself is unchanged.
+  const safeHtml = useMemo(() => enhanceBodyImages(sanitizeArticleHtml(html)), [html]);
 
   // Hydrate chart placeholders (recharts is loaded on demand).
   useEffect(() => {
@@ -64,6 +66,20 @@ export function RichArticleContent({
         : [],
     []
   );
+
+  // A resized Wikimedia copy that fails falls back to the original `src`, once.
+  useEffect(() => {
+    const imgs = bodyImages().filter((img) => img.hasAttribute("srcset"));
+    if (!imgs.length) return;
+    const onError = (e: Event) => {
+      const img = e.currentTarget as HTMLImageElement;
+      img.removeEventListener("error", onError);
+      img.removeAttribute("srcset");
+      img.removeAttribute("sizes");
+    };
+    imgs.forEach((img) => img.addEventListener("error", onError));
+    return () => imgs.forEach((img) => img.removeEventListener("error", onError));
+  }, [safeHtml, bodyImages]);
 
   // Images become keyboard- and screen-reader-operable buttons.
   useEffect(() => {

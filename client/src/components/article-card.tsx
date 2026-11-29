@@ -15,7 +15,6 @@ import {
   Flame,
   MapPin,
   Tag,
-  Newspaper,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { formatDate } from "@/lib/date-utils";
@@ -30,7 +29,8 @@ import {
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
 import { useState } from "react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useReact, useReactionFor } from "@/lib/reactions";
+import { CardImage } from "@/components/feed/card-image";
 import { cn } from "@/lib/utils";
 import { createSlugUrl } from "@/lib/slug-utils";
 import { categoryColor } from "@/lib/category-colors";
@@ -74,6 +74,7 @@ export function ArticleCard({
   showReadingNow = true,
   eyebrow,
   eyebrowColor,
+  eager = false,
 }: {
   article: ArticleWithSnakeCase;
   variant?: ArticleCardVariant;
@@ -82,6 +83,8 @@ export function ArticleCard({
   eyebrow?: string;
   /** Overrides the hero eyebrow colour (default: the category's section colour) */
   eyebrowColor?: string;
+  /** The first-screen hero: fetched at once, at high priority. */
+  eager?: boolean;
 }) {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
@@ -102,28 +105,27 @@ export function ArticleCard({
     }
   };
 
-  const handleReaction = async (e: React.MouseEvent, isLike: boolean) => {
-    e.preventDefault(); // Prevent navigating to the article
+  const reaction = useReactionFor({
+    id: article.id,
+    likes: article.likes,
+    dislikes: article.dislikes,
+    userReaction: article.userReaction,
+  });
+  const sendReaction = useReact();
 
+  const handleReaction = (e: React.MouseEvent, isLike: boolean) => {
+    e.preventDefault(); // Prevent navigating to the article
     if (!user) {
       setShowAuthDialog(true);
       return;
     }
-
-    await apiRequest("POST", `/api/articles/${article.id}/reactions`, {
-      isLike,
-    });
-    // Invalidate both the article list and this specific article
-    queryClient.invalidateQueries({ queryKey: [`/api/articles`] });
-    queryClient.invalidateQueries({
-      queryKey: [`/api/articles/${article.id}`],
-    });
+    void sendReaction({ id: article.id, slug: article.slug }, reaction, isLike);
   };
 
   // Use 0 as default if counts are undefined.
   // Check for both camelCase and snake_case properties (dev vs prod API shapes).
-  const likes = article.likes || 0;
-  const userLiked = article.userReaction === true;
+  const likes = reaction.likes;
+  const userLiked = reaction.userReaction === true;
   const views = article.viewCount || article.view_count || 0;
   const commentCount =
     article._count?.comments ||
@@ -189,12 +191,6 @@ export function ArticleCard({
   const images = article.images ?? [];
   const imagesEnabled = showImages;
   const firstImage = imagesEnabled && images.length > 0 ? images[0] : null;
-
-  const mediaPlaceholder = (
-    <div className="absolute inset-0 flex items-center justify-center bg-muted text-muted-foreground/30">
-      <Newspaper className="h-8 w-8" />
-    </div>
-  );
 
   const authDialog = (
     <AlertDialog open={showAuthDialog} onOpenChange={setShowAuthDialog}>
@@ -275,10 +271,12 @@ export function ArticleCard({
               (image + headline + standfirst) stays above the fold. */}
           <Link href={articleUrl} className="group block">
             <div className="relative aspect-[16/9] max-h-[400px] w-full overflow-hidden rounded-xl bg-muted sm:aspect-[21/9]">
-              <img
-                src={firstImage.imageUrl}
+              <CardImage
+                url={firstImage.imageUrl}
                 alt={firstImage.caption || article.title}
-                className="absolute inset-0 h-full w-full object-cover object-[50%_25%] transition-transform duration-300 group-hover:scale-[1.02]"
+                sizes="(min-width: 1024px) 860px, 100vw"
+                eager={eager}
+                className="transition-transform duration-300 motion-safe:group-hover:scale-[1.02]"
               />
             </div>
           </Link>
@@ -334,15 +332,12 @@ export function ArticleCard({
           {imagesEnabled && (
             <Link href={articleUrl} className="shrink-0">
               <div className="relative h-[74px] w-[116px] overflow-hidden rounded-md bg-muted">
-                {firstImage ? (
-                  <img
-                    src={firstImage.imageUrl}
-                    alt={firstImage.caption || article.title}
-                    className="absolute inset-0 h-full w-full object-cover object-[50%_25%] transition-transform duration-200 group-hover:scale-105"
-                  />
-                ) : (
-                  mediaPlaceholder
-                )}
+                <CardImage
+                  url={firstImage?.imageUrl}
+                  alt={firstImage?.caption || article.title}
+                  sizes="116px"
+                  className="transition-transform duration-200 motion-safe:group-hover:scale-105"
+                />
               </div>
             </Link>
           )}
@@ -394,11 +389,11 @@ export function ArticleCard({
         {variant === "vertical" && (
           <div className="hidden md:flex flex-col h-full">
             {firstImage && (
-              <div className="w-full h-48 overflow-hidden">
-                <img
-                  src={firstImage.imageUrl}
-                  alt={firstImage.caption || "Article image"}
-                  className="w-full h-full object-cover object-[50%_25%]"
+              <div className="relative w-full h-48 overflow-hidden">
+                <CardImage
+                  url={firstImage.imageUrl}
+                  alt={firstImage.caption || article.title}
+                  sizes="(min-width: 1024px) 420px, 50vw"
                 />
               </div>
             )}
@@ -442,7 +437,8 @@ export function ArticleCard({
                 </div>
                 <button
                   onClick={(e) => handleReaction(e, true)}
-                  aria-label="Like this article"
+                  aria-label={`${userLiked ? "Unlike" : "Like"} this story, ${likes} likes`}
+                  aria-pressed={userLiked}
                   className={cn(
                     "flex items-center transition-colors hover:text-[hsl(var(--edition-accent))]",
                     userLiked && "text-[hsl(var(--edition-accent))] font-medium"
@@ -507,7 +503,8 @@ export function ArticleCard({
                   </div>
                   <button
                     onClick={(e) => handleReaction(e, true)}
-                    aria-label="Like this article"
+                    aria-label={`${userLiked ? "Unlike" : "Like"} this story, ${likes} likes`}
+                  aria-pressed={userLiked}
                     className={cn(
                       "flex items-center transition-colors hover:text-[hsl(var(--edition-accent))]",
                       userLiked && "text-[hsl(var(--edition-accent))] font-medium"
@@ -528,10 +525,11 @@ export function ArticleCard({
               </div>
               {/* Right side: Image filling the right third */}
               <div className="w-2/5 relative flex-shrink-0">
-                <img
-                  src={firstImage.imageUrl}
-                  alt={firstImage.caption || "Article image"}
-                  className="absolute inset-0 w-full h-full object-cover object-[50%_25%] rounded-r-lg"
+                <CardImage
+                  url={firstImage.imageUrl}
+                  alt={firstImage.caption || article.title}
+                  sizes="40vw"
+                  className="rounded-r-lg"
                 />
               </div>
             </div>
@@ -575,7 +573,8 @@ export function ArticleCard({
                 </div>
                 <button
                   onClick={(e) => handleReaction(e, true)}
-                  aria-label="Like this article"
+                  aria-label={`${userLiked ? "Unlike" : "Like"} this story, ${likes} likes`}
+                  aria-pressed={userLiked}
                   className={cn(
                     "flex items-center transition-colors hover:text-[hsl(var(--edition-accent))]",
                     userLiked && "text-[hsl(var(--edition-accent))] font-medium"
@@ -666,7 +665,8 @@ export function ArticleCard({
 
                 <button
                   onClick={(e) => handleReaction(e, true)}
-                  aria-label="Like this article"
+                  aria-label={`${userLiked ? "Unlike" : "Like"} this story, ${likes} likes`}
+                  aria-pressed={userLiked}
                   className={cn(
                     "flex items-center text-muted-foreground transition-colors hover:text-[hsl(var(--edition-accent))]",
                     userLiked && "text-[hsl(var(--edition-accent))] font-medium"
@@ -690,10 +690,11 @@ export function ArticleCard({
 
           {firstImage && (
             <div className="w-1/3 relative">
-              <img
-                src={firstImage.imageUrl}
-                alt={firstImage.caption || "Article image"}
-                className="absolute inset-0 w-full h-full object-cover rounded-r-lg"
+              <CardImage
+                url={firstImage.imageUrl}
+                alt={firstImage.caption || article.title}
+                sizes="(min-width: 1024px) 300px, 33vw"
+                className="rounded-r-lg"
               />
             </div>
           )}

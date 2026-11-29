@@ -9,6 +9,7 @@ import { usePostHog } from "@/lib/posthog";
 import { startReadTracking, trafficContext } from "@/lib/track";
 import type { ArticleWithSnakeCase } from "./article-types";
 import type { RelatedArticles, RelatedCard } from "./related-types";
+import { useReact, useReactionFor } from "@/lib/reactions";
 
 async function authHeaders(): Promise<Record<string, string>> {
   try {
@@ -80,13 +81,8 @@ export function useRecordView(article: ArticleWithSnakeCase | null | undefined) 
       .then((r) => r.json())
       .then((data) => {
         if (typeof data.view_count === "number") setViewCount(data.view_count);
-        if (data.counted || data.shouldInvalidateFeeds) {
-          queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
-          const channelId = article.channelId || article.channel_id;
-          if (channelId) {
-            queryClient.invalidateQueries({ queryKey: [`/api/channels/${channelId}/articles`] });
-          }
-        }
+        // A counted view no longer invalidates the feeds: they are cached pages, and a
+        // one-view difference is not worth re-downloading them on Back.
       })
       .catch(() => {
         /* a failed view count must never disturb the reader */
@@ -103,64 +99,41 @@ export function useRecordView(article: ArticleWithSnakeCase | null | undefined) 
   return viewCount;
 }
 
-export interface ReactionState {
-  likes: number;
-  dislikes: number;
-  userReaction: boolean | null;
-}
+export type { ReactionCounts as ReactionState } from "@/lib/reactions";
 
-/** Like / dislike with optimistic-free local state seeded from the article. */
+/**
+ * Like / dislike on the article page. Shares the reactions store with the feed cards,
+ * so a like given on a card shows here and survives a reload of a cached page.
+ */
 export function useReaction(
   article: ArticleWithSnakeCase | null | undefined,
   onNeedAuth: () => void
 ) {
   const { user } = useAuth();
-  const { toast } = useToast();
-  const seed = useMemo<ReactionState>(
-    () => ({
-      likes: article?.likes || 0,
-      dislikes: article?.dislikes || 0,
-      userReaction: article?.userReaction ?? null,
-    }),
-    [article?.likes, article?.dislikes, article?.userReaction]
-  );
-  const [state, setState] = useState<ReactionState>(seed);
+  const counts = useReactionFor({
+    id: article?.id ?? -1,
+    likes: article?.likes,
+    dislikes: article?.dislikes,
+    userReaction: article?.userReaction,
+  });
+  const send = useReact();
   const [pending, setPending] = useState(false);
-  useEffect(() => setState(seed), [seed]);
 
   const react = useCallback(
     async (isLike: boolean) => {
       if (!user) return onNeedAuth();
-      if (!article?.slug || pending) return;
+      if (!article?.id || pending) return;
       setPending(true);
       try {
-        const res = await fetch(`/api/articles/${article.slug}/reactions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(await authHeaders()) },
-          body: JSON.stringify({ isLike }),
-        });
-        if (!res.ok) throw new Error("Failed to process reaction");
-        const data = await res.json();
-        setState({
-          likes: data.like_count ?? 0,
-          dislikes: data.dislike_count ?? 0,
-          userReaction: data.user_reaction ?? null,
-        });
-        queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
-      } catch {
-        toast({
-          title: "Something went wrong",
-          description: "Your reaction was not saved. Please try again.",
-          variant: "destructive",
-        });
+        await send({ id: article.id, slug: article.slug }, counts, isLike);
       } finally {
         setPending(false);
       }
     },
-    [user, article?.slug, pending, onNeedAuth, toast]
+    [user, article?.id, article?.slug, pending, onNeedAuth, send, counts]
   );
 
-  return { ...state, pending, react };
+  return { ...counts, pending, react };
 }
 
 /** Follow (subscribe to) the article's channel. */

@@ -393,6 +393,10 @@
     width: 100%;
     border-radius: 0.75rem;
     margin: 0;
+    /* Reserve the box before the photo arrives (lazy-loaded); the real ratio, or the
+       width/height attributes when present, take over once known. */
+    aspect-ratio: auto 3 / 2;
+    background: hsl(var(--edition-panel));
   }
   .article-body .article-figure figcaption {
     margin-top: 0.55rem;

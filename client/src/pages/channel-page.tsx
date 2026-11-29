@@ -1059,6 +1059,7 @@ export default function ChannelPage() {
                         <ArticleCard
                           article={readerArticles[0]}
                           variant="hero"
+                          eager
                           eyebrow="Latest"
                         />
                       </div>
