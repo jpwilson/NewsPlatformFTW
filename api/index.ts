@@ -18,8 +18,9 @@ import {
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
 import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
 import { recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
-import { registerFeedRoutes } from "./_lib/feed.js";
-import { registerTopicRoutes } from "./_lib/topics.js";
+import { channelStats, registerFeedRoutes } from "./_lib/feed.js";
+import { loadTopicIndex, registerTopicRoutes } from "./_lib/topics.js";
+import { topicSlug } from "../shared/topics.js";
 import {
   LIST_COLUMNS,
   NEWS_WINDOW_HOURS,
@@ -778,7 +779,6 @@ app.post("/api/auth/supabase-callback", async (req, res) => {
 // Channels route
 app.get("/api/channels", async (req, res) => {
   try {
-    console.log("Fetching channels from Supabase");
     // Fetch all channels from Supabase, including admin_subscriber_count
     const { data: channels, error } = await supabase
       .from("channels")
@@ -789,69 +789,21 @@ app.get("/api/channels", async (req, res) => {
       return res.status(500).json({ error: "Failed to fetch channels" });
     }
 
-    console.log(`Successfully fetched ${channels?.length || 0} channels`);
-
-    // Enrich each channel with subscriber count and article count
-    const enrichedChannels = await Promise.all(
-      (channels || []).map(async (channel) => {
-        // Get subscriber count using a more direct approach that works in all environments
-        try {
-          const { count: subscriberCount, error: countError } = await supabase
-            .from("subscriptions")
-            .select("*", { count: "exact", head: true })
-            .eq("channel_id", channel.id);
-
-          if (countError) {
-            console.error(
-              `Error fetching subscriber count for channel ${channel.id}:`,
-              countError
-            );
-          }
-
-          // Get article count (only published articles)
-          const { count: articleCount, error: articleError } = await supabase
-            .from("articles")
-            .select("*", { count: "exact", head: true })
-            .eq("channel_id", channel.id)
-            .eq("status", "published");
-
-          if (articleError) {
-            console.error(
-              `Error fetching article count for channel ${channel.id}:`,
-              articleError
-            );
-          }
-
-          // Add admin_subscriber_count to the real count
-          const realCount = subscriberCount || 0;
-          const adminCount = channel.admin_subscriber_count || 0;
-          const totalCount = realCount + adminCount;
-
-          console.log(
-            `Channel ${channel.id} (${channel.name}) has ${realCount} real subscribers + ${adminCount} admin subscribers = ${totalCount} total, ${articleCount || 0} articles`
-          );
-
-          return {
-            ...channel,
-            subscriberCount: totalCount,
-            articleCount: articleCount || 0,
-          };
-        } catch (error) {
-          console.error(
-            `Unexpected error fetching data for channel ${channel.id}:`,
-            error
-          );
-          return {
-            ...channel,
-            subscriberCount: channel.admin_subscriber_count || 0,
-            articleCount: 0,
-          };
-        }
-      })
-    );
+    // Counts from two narrow scans cached for 5 minutes (api/_lib/feed.js),
+    // instead of two count queries per channel (348 queries for 174).
+    const stats = await channelStats(supabase);
+    const enrichedChannels = (channels || []).map((channel) => {
+      const st = stats.get(Number(channel.id)) || { subscribers: 0, articles: 0 };
+      return {
+        ...channel,
+        subscriberCount: st.subscribers + (channel.admin_subscriber_count || 0),
+        articleCount: st.articles,
+        userId: channel.user_id ?? null,
+      };
+    });
 
     listCacheHeaders(req, res);
-    res.json(enrichedChannels || []);
+    res.json(enrichedChannels);
   } catch (error) {
     console.error("Error fetching channels:", error);
     res
@@ -1726,6 +1678,11 @@ app.get("/api/articles/:id", async (req, res) => {
     // Add reaction data to the response
     await enrichArticleWithReactions(article, req);
 
+    // Published, no token, no preview: the CDN may share it for 60 s (a
+    // token gets private, no-store: the body then carries userReaction).
+    const isPublished = !(article.status !== "published" && !(article.status == null && article.published));
+    if (isPublished && req.query.preview === undefined) listCacheHeaders(req, res);
+
     res.json(article);
   } catch (error) {
     console.error("Error fetching article:", error);
@@ -1812,11 +1769,18 @@ async function enrichArticleWithReactions(article, req) {
   if (!article) return;
 
   try {
-    // Get all reactions for this article
-    const { data: reactions, error: reactionsError } = await supabase
-      .from("reactions")
-      .select("is_like, user_id")
-      .eq("article_id", article.id);
+    // Get all reactions for this article, in pages (one read is cut at the
+    // 1,000-row cap, which a popular article passes).
+    let reactions = null;
+    let reactionsError = null;
+    try {
+      reactions = await fetchAllRows(
+        () => supabase.from("reactions").select("is_like, user_id").eq("article_id", article.id).order("id"),
+        { maxRows: 1000000 }
+      );
+    } catch (e) {
+      reactionsError = e;
+    }
 
     if (!reactionsError && reactions) {
       // Only count real user reactions (positive user_id)
@@ -1950,70 +1914,30 @@ app.post("/api/logout", async (req, res) => {
 // Add user channels endpoint
 app.get("/api/user/channels", async (req, res) => {
   try {
-    console.log("User channels endpoint called");
-
     // Extract the Authorization header (if any)
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      console.log("No Authorization header found");
       return res.sendStatus(401);
     }
 
     const token = authHeader.split(" ")[1];
     if (!token) {
-      console.log("No token found in Authorization header");
       return res.sendStatus(401);
     }
-
-    console.log("Verifying user token...");
 
     // Verify the token with Supabase
     const { data: userData, error: userError } =
       await supabaseAuth.auth.getUser(token);
 
     if (userError || !userData.user) {
-      console.error("Error verifying user token:", userError);
       return res.sendStatus(401);
     }
 
-    const supabaseUid = userData.user.id;
-    console.log("User verified, Supabase UID:", supabaseUid);
-
-    // IMPORTANT DEBUG: Directly query the users table to understand the data structure
-    try {
-      const { data: allUsers, error: allUsersError } = await supabase
-        .from("users")
-        .select("id, username, supabase_uid")
-        .limit(10);
-
-      if (allUsersError) {
-        console.error("Error querying users table:", allUsersError);
-      } else {
-        console.log("First 10 users in database:", allUsers);
-
-        // Find this user in the returned users
-        const currentUserInList = allUsers?.find(
-          (u) => u.supabase_uid === supabaseUid
-        );
-        if (currentUserInList) {
-          console.log("Found current user in users table:", currentUserInList);
-        } else {
-          console.log(
-            "Current user NOT found in users table. Looking for Supabase UID:",
-            supabaseUid
-          );
-        }
-      }
-    } catch (userQueryError) {
-      console.error("Exception querying users table:", userQueryError);
-    }
-
     // Look up the user in our database
-    console.log("Looking up user in database with Supabase UID:", supabaseUid);
     const { data: dbUser, error: dbError } = await supabase
       .from("users")
       .select("id, username")
-      .eq("supabase_uid", supabaseUid)
+      .eq("supabase_uid", userData.user.id)
       .single();
 
     if (dbError) {
@@ -2021,76 +1945,25 @@ app.get("/api/user/channels", async (req, res) => {
     }
 
     if (!dbUser) {
-      console.log("User not found in database");
       return res.status(401).json({ error: "User not found in database" });
     }
 
-    const userId = dbUser.id;
-    console.log("User found in database, ID:", userId);
+    // Channels owned by this user. `userId` mirrors `user_id` for the client.
+    const { data: channels, error: channelsError } = await supabase
+      .from("channels")
+      .select("*")
+      .eq("user_id", dbUser.id);
 
-    // Fetch channels owned by this user
-    console.log(`Fetching channels for user ID ${userId}...`);
-
-    // First, check if we can query the channels table
-    try {
-      const { count, error: countError } = await supabase
-        .from("channels")
-        .select("*", { count: "exact", head: true });
-
-      if (countError) {
-        console.error("Error checking channels table:", countError);
-      } else {
-        console.log(`Total channels in database: ${count || 0}`);
-      }
-    } catch (countErr) {
-      console.error("Unexpected error checking channels table:", countErr);
-    }
-
-    try {
-      // IMPORTANT: Print all channels in the database to see if data exists
-      const { data: allChannels, error: allChannelsError } = await supabase
-        .from("channels")
-        .select("id, name, user_id")
-        .limit(20);
-
-      if (allChannelsError) {
-        console.error("Error querying all channels:", allChannelsError);
-      } else {
-        console.log("All channels in database:", allChannels);
-      }
-
-      // Normal query for this user's channels
-      const { data: channels, error: channelsError } = await supabase
-        .from("channels")
-        .select("*")
-        .eq("user_id", userId);
-
-      if (channelsError) {
-        console.error("Error fetching user channels:", channelsError);
-        return res.status(500).json({
-          error: "Failed to fetch user channels",
-          details: channelsError,
-        });
-      }
-
-      console.log(
-        `Found ${channels?.length || 0} channels for user ${dbUser.username}`
-      );
-      if (channels && channels.length > 0) {
-        console.log("Channel IDs:", channels.map((c) => c.id).join(", "));
-      } else {
-        console.log("No channels found for this user");
-      }
-
-      // Return the channels
-      return res.json(channels || []);
-    } catch (channelsErr) {
-      console.error("Unexpected error fetching channels:", channelsErr);
+    if (channelsError) {
+      console.error("Error fetching user channels:", channelsError);
       return res.status(500).json({
-        error: "Unexpected error fetching channels",
-        details: String(channelsErr),
+        error: "Failed to fetch user channels",
+        details: channelsError,
       });
     }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json((channels || []).map((c) => ({ ...c, userId: c.user_id ?? null })));
   } catch (error) {
     console.error("Error in /api/user/channels endpoint:", error);
     return res.status(500).json({
@@ -3294,19 +3167,29 @@ app.get("/api/articles/:id/comments", async (req, res) => {
       return res.status(500).json({ error: "Failed to check article" });
     }
 
-    // Fetch comments with user info
-    const { data: comments, error: commentsError } = await supabase
-      .from("comments")
-      .select(
-        `
+    // Fetch comments with user info: every row, in pages (one read is cut at
+    // the 1,000-row cap), oldest first with the id as a stable tie-break.
+    let comments = [];
+    let commentsError = null;
+    try {
+      comments = await fetchAllRows(() =>
+        supabase
+          .from("comments")
+          .select(
+            `
         id,
         content,
         created_at,
         user:user_id(id, username)
       `
-      )
-      .eq("article_id", articleId)
-      .order("created_at", { ascending: true });
+          )
+          .eq("article_id", articleId)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+      , { maxRows: 1000000 });
+    } catch (e) {
+      commentsError = e;
+    }
 
     if (commentsError) {
       console.error(
@@ -3906,7 +3789,9 @@ app.get("/api/channels/:id/subscribers", async (req, res) => {
   }
 });
 
-// Article reactions endpoint
+// Article reactions endpoint. `:slug` is a slug or a numeric id (cards post
+// the id). The response carries the numbers cards show (real + admin) and the
+// reader's reaction after this request.
 app.post("/api/articles/:slug/reactions", async (req, res) => {
   const articleSlug = req.params.slug;
   const { isLike } = req.body;
@@ -3932,16 +3817,11 @@ app.post("/api/articles/:slug/reactions", async (req, res) => {
       return res.status(401).json({ error: "Unauthorized" });
     }
 
-    // First, get the article ID from the slug (published articles only)
-    const { data: article, error: articleError } = await supabase
-      .from("articles")
-      .select("id")
-      .eq("slug", articleSlug)
-      .eq("published", true)
-      .single();
+    // The article by id or slug (published articles only)
+    const found = await findArticle(supabase, articleSlug, "id, published, admin_like_count, admin_dislike_count");
+    const article = found && found.published === true ? found : null;
 
-    if (articleError || !article) {
-      console.error("Error finding article:", articleError);
+    if (!article) {
       return res.status(404).json({ error: "Article not found" });
     }
 
@@ -3971,7 +3851,8 @@ app.post("/api/articles/:slug/reactions", async (req, res) => {
       .select("*")
       .eq("article_id", articleId)
       .eq("user_id", userId)
-      .single();
+      .maybeSingle();
+    let userReaction = isLike;
 
     if (existingReaction) {
       console.log("Existing reaction found:", existingReaction);
@@ -3991,6 +3872,7 @@ app.post("/api/articles/:slug/reactions", async (req, res) => {
           console.error("Error removing reaction:", removeError);
           throw removeError;
         }
+        userReaction = null;
       } else {
         // Update reaction if different type
         const { error: updateError } = await supabase.rpc(
@@ -4024,24 +3906,20 @@ app.post("/api/articles/:slug/reactions", async (req, res) => {
       }
     }
 
-    // Get updated reaction counts
-    const { data: counts, error: countError } = await supabase
-      .from("reactions")
-      .select("is_like")
-      .eq("article_id", articleId);
-
-    if (countError) {
-      console.error("Error getting counts:", countError);
-      throw countError;
-    }
-
-    const likeCount = counts.filter((r) => r.is_like).length;
-    const dislikeCount = counts.filter((r) => !r.is_like).length;
+    // Updated totals as every card shows them: real reactions (user_id > 0,
+    // every row) plus the admin-set counts.
+    const counts = await fetchAllRows(
+      () => supabase.from("reactions").select("is_like").eq("article_id", articleId).gt("user_id", 0).order("id"),
+      { maxRows: 1000000 }
+    );
+    const likeCount = counts.filter((r) => r.is_like).length + (article.admin_like_count || 0);
+    const dislikeCount = counts.filter((r) => !r.is_like).length + (article.admin_dislike_count || 0);
 
     res.json({
       like_count: likeCount,
       dislike_count: dislikeCount,
-      user_reaction: existingReaction ? null : isLike,
+      user_reaction: userReaction,
+      articleId,
     });
   } catch (error) {
     console.error("Error processing reaction:", error);
@@ -4156,6 +4034,7 @@ app.get("/api/categories", async (req, res) => {
       }
     });
 
+    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
     res.json(rootCategories || []);
   } catch (error) {
     console.error("Error in categories endpoint:", error);
@@ -5947,6 +5826,11 @@ app.get("/api/ai/latest-stories", async (req, res) => {
     const offset = Math.max(parseInt(String(req.query.offset || 0), 10), 0);
     const category = req.query.category ? String(req.query.category) : null;
 
+    // `category` is a topic slug or a category name: it matches through the
+    // article's categories, sub-categories included (the legacy text column
+    // is empty for most articles). Unknown names fall back to that column.
+    const topic = category ? (await loadTopicIndex(supabase)).get(topicSlug(category)) : null;
+
     let query = supabase
       .from("articles")
       .select(`
@@ -5963,12 +5847,15 @@ app.get("/api/ai/latest-stories", async (req, res) => {
           name,
           slug,
           description
-        )
+        )${topic ? ",\n        tf:article_categories!inner(category_id)" : ""}
       `)
       .eq("published", true)
-      .order("published_at", { ascending: false });
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false });
 
-    if (category) {
+    if (topic) {
+      query = query.in("tf.category_id", [...topic.ids]);
+    } else if (category) {
       query = query.eq("category", category);
     }
 

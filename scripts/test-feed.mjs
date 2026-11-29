@@ -33,6 +33,7 @@ const flush = () => {
   out.length = 0;
 };
 
+const FEED_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=300";
 const CARD_KEYS = "channel,comments,createdAt,dislikes,excerpt,id,image,likes,location,minutes,slug,title,topic,views";
 
 /* ------------------------------------------------------------- oracles */
@@ -311,6 +312,144 @@ section("GET /api/topics");
   check("draft-only topic → 404 topic_not_found", r.status === 404 && r.json?.code === "topic_not_found");
   r = await api.request("GET", "/api/topics/nope");
   check("unknown → 404, no-store", r.status === 404 && r.headers.get("cache-control") === "no-store");
+}
+
+section("GET /api/home");
+{
+  // The old client algorithm (home-page.tsx pickHero / Most read), run over
+  // every published article, newest first, as the oracle.
+  const list = oracleNewest(db).map((id) => db.articles.find((a) => a.id === id));
+  const time = (a) => new Date(a.created_at).getTime();
+  const oracleHero = (algo) => {
+    if ((algo.heroMode === "manual" || algo.heroMode === "manual_sponsored") && algo.featuredArticleId != null) {
+      const pinned = list.find((a) => a.id === algo.featuredArticleId);
+      if (pinned) return pinned;
+    }
+    if (algo.heroMode === "newest") return list.reduce((m, a) => (time(a) > time(m) ? a : m), list[0]);
+    if (algo.heroMode === "most_read_all_time") return list.reduce((m, a) => (a.view_count > m.view_count ? a : m), list[0]);
+    const windowMs = (algo.heroRecencyHours || 24) * 3600000;
+    const newest = list.reduce((m, a) => Math.max(m, time(a)), 0);
+    let best = list[0];
+    let bestViews = -1;
+    for (const a of list) if (newest - time(a) <= windowMs && a.view_count > bestViews) (bestViews = a.view_count), (best = a);
+    return best;
+  };
+  const oracleMostRead = (win) => {
+    const h = { "24h": 24, "7d": 168, "30d": 720 }[win];
+    const now = Date.now();
+    const byViews = (arr) => arr.slice().sort((a, b) => b.view_count - a.view_count).slice(0, 5).map((a) => a.id);
+    const inWin = list.filter((a) => h === undefined || now - time(a) <= h * 3600000);
+    return inWin.length ? byViews(inWin) : byViews(list);
+  };
+  const settingsRow = db.homepage_settings[0];
+  const draft = db.articles.find((a) => !a.published);
+  const pinned = list[40];
+  const modes = [
+    ["recency_most_read", null, 24],
+    ["recency_most_read", null, 6],
+    ["newest", null, 24],
+    ["most_read_all_time", null, 24],
+    ["manual", pinned.id, 24],
+    ["manual_sponsored", pinned.id, 24],
+    ["manual", draft.id, 24],
+  ];
+  for (const [mode, featured, hours] of modes) {
+    Object.assign(settingsRow, { hero_mode: mode, featured_article_id: featured, hero_recency_hours: hours });
+    const r = await api.request("GET", "/api/home");
+    const want = oracleHero({ heroMode: mode, featuredArticleId: featured, heroRecencyHours: hours });
+    check(`hero ${mode}${featured === draft.id ? " (pinned draft ignored)" : ""}, ${hours} h = old client rule`, r.status === 200 && r.json.hero?.id === want.id, [r.json?.hero?.id, want.id]);
+    check(`  heroSponsored`, r.json.heroSponsored === (mode === "manual_sponsored"), r.json.heroSponsored);
+  }
+  Object.assign(settingsRow, { hero_mode: "recency_most_read", featured_article_id: null, hero_recency_hours: 24 });
+  for (const win of ["24h", "7d", "30d", "all"]) {
+    settingsRow.most_read_window = win;
+    const r = await api.request("GET", "/api/home");
+    const want = oracleMostRead(win);
+    check(`mostRead ${win}: top 5 by views = old client rule`, sameList(r.json.mostRead.map((c) => c.id), want), [r.json.mostRead.map((c) => c.id), want]);
+  }
+  settingsRow.most_read_window = "7d";
+  const r = await api.request("GET", "/api/home");
+  check("settings mapped", r.json.settings.heroMode === "recency_most_read" && r.json.settings.mostReadWindow === "7d", r.json.settings);
+  check("total = published", r.json.total === facts.published, r.json.total);
+  check("12 channels with articles, with a ≤160-char plain description", r.json.channels.length === 12 && r.json.channels.every((c) => c.articleCount > 0 && c.description.length <= 160 && !/[<>]/.test(c.description)), r.json.channels[0]);
+  check("public cache, nothing per reader", r.headers.get("cache-control") === FEED_CACHE && !/userReaction/.test(r.text));
+  const signed = await api.request("GET", "/api/home", { headers: { authorization: `Bearer ${DEMO.token}` } });
+  check("identical with a token", signed.text === r.text);
+}
+
+section("GET /api/feed/channels and /api/feed/locations");
+{
+  let r = await api.request("GET", "/api/feed/channels");
+  const list = r.json;
+  const subs = (id) => db.subscriptions.filter((s) => s.channel_id === id).length;
+  const arts = (id) => db.articles.filter((a) => a.published && a.channel_id === id).length;
+  check("channels with published articles only (empty channel left out)", Array.isArray(list) && list.length > 0 && list.every((c) => c.articleCount > 0) && !list.some((c) => c.id === facts.emptyChannelId));
+  check("exact keys", Object.keys(list[0]).sort().join() === "articleCount,id,name,profileImage,slug,subscribers,userId", Object.keys(list[0]));
+  check("subscribers = real + admin, articleCount exact", list.every((c) => c.subscribers === subs(c.id) + (db.channels.find((x) => x.id === c.id).admin_subscriber_count || 0) && c.articleCount === arts(c.id)));
+  check("most subscribers first", list.every((c, i) => i === 0 || list[i - 1].subscribers >= c.subscribers));
+  check("public cache", r.headers.get("cache-control") === FEED_CACHE);
+  r = await api.request("GET", "/api/feed/locations?q=joh");
+  check("typeahead: distinct matches", r.status === 200 && r.json.locations.includes("Johannesburg, South Africa") && r.json.locations.includes("Johor Bahru, Malaysia") && r.json.locations.length <= 8, r.json);
+  r = await api.request("GET", "/api/feed/locations?q=j");
+  check("q under 2 chars → []", r.json.locations.length === 0);
+  r = await api.request("GET", "/api/feed/locations?q=" + encodeURIComponent("%_,()"));
+  check("hostile q is harmless", r.status === 200, r.status);
+}
+
+section("Changed legacy routes");
+{
+  const me = { authorization: `Bearer ${DEMO.token}` };
+  const target = db.articles.find((a) => a.published && !db.reactions.some((x) => x.article_id === a.id && x.user_id === DEMO.userId) && !db.reactions.some((x) => x.article_id === a.id));
+  const base = () => {
+    const row = db.articles.find((a) => a.id === target.id);
+    const real = (like) => db.reactions.filter((x) => x.article_id === target.id && x.user_id > 0 && x.is_like === like).length;
+    return { likes: real(true) + row.admin_like_count, dislikes: real(false) + row.admin_dislike_count };
+  };
+  const before = base();
+  let r = await api.request("POST", `/api/articles/${target.id}/reactions`, { headers: me, body: { isLike: true } });
+  check("POST reactions by numeric id → 200 (was 404)", r.status === 200, [r.status, r.json]);
+  check("like: totals include admin counts, user_reaction true", r.json?.like_count === before.likes + 1 && r.json?.dislike_count === before.dislikes && r.json?.user_reaction === true && r.json?.articleId === target.id, [r.json, before]);
+  r = await api.request("POST", `/api/articles/${target.slug}/reactions`, { headers: me, body: { isLike: false } });
+  check("switch to dislike by slug: user_reaction false (was null)", r.json?.user_reaction === false && r.json.like_count === before.likes && r.json.dislike_count === before.dislikes + 1, r.json);
+  r = await api.request("POST", `/api/articles/${target.id}/reactions`, { headers: me, body: { isLike: false } });
+  check("same again removes: user_reaction null, totals back", r.json?.user_reaction === null && r.json.like_count === before.likes && r.json.dislike_count === before.dislikes, r.json);
+  const draft = db.articles.find((a) => !a.published);
+  r = await api.request("POST", `/api/articles/${draft.id}/reactions`, { headers: me, body: { isLike: true } });
+  check("draft → 404", r.status === 404, r.status);
+  r = await api.request("POST", `/api/articles/${target.id}/reactions`, { body: { isLike: true } });
+  check("no token → 401", r.status === 401, r.status);
+
+  r = await api.request("GET", "/api/channels");
+  const ch = r.json.find((c) => c.id === facts.bigChannelId);
+  check("GET /api/channels: userId added, counts exact", ch && ch.userId === ch.user_id && ch.articleCount === facts.bigChannelPublished && ch.subscriberCount === db.subscriptions.filter((s) => s.channel_id === ch.id).length + ch.admin_subscriber_count, ch && { userId: ch.userId, articleCount: ch.articleCount, subscriberCount: ch.subscriberCount });
+  check("GET /api/channels: every channel, old keys kept", r.json.length === db.channels.length && ["subscriberCount", "articleCount", "admin_subscriber_count", "name", "user_id"].every((k) => k in ch));
+  check("GET /api/channels: listCacheHeaders kept", r.headers.get("cache-control") === "public, s-maxage=60, stale-while-revalidate=300");
+
+  const liked = db.articles.find((a) => a.id === facts.likedArticleId);
+  r = await api.request("GET", `/api/articles/${liked.id}`);
+  check("GET /api/articles/:id counts every reaction (1,200 + admin)", r.json?.like_count === 1200 + liked.admin_like_count, r.json?.like_count);
+  check("  published, no token → public s-maxage=60, Vary: Authorization", r.headers.get("cache-control") === "public, s-maxage=60, stale-while-revalidate=300" && /Authorization/.test(r.headers.get("vary") || ""), [r.headers.get("cache-control"), r.headers.get("vary")]);
+  r = await api.request("GET", `/api/articles/${liked.id}`, { headers: me });
+  check("  with a token → private, no-store", r.headers.get("cache-control") === "private, no-store", r.headers.get("cache-control"));
+  r = await api.request("GET", `/api/articles/${liked.id}?preview=x`);
+  check("  with ?preview → not shared", !/public/.test(r.headers.get("cache-control") || ""), r.headers.get("cache-control"));
+  r = await api.request("GET", `/api/articles/${draft.id}`);
+  check("  draft → 404", r.status === 404);
+  r = await api.request("GET", "/api/categories");
+  check("GET /api/categories cached an hour", r.headers.get("cache-control") === "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400", r.headers.get("cache-control"));
+  r = await api.request("GET", `/api/articles/${facts.busyArticleId}/comments`);
+  check("GET /api/articles/:id/comments reads every comment", Array.isArray(r.json) && r.json.length === db.comments.filter((c) => c.article_id === facts.busyArticleId).length, r.json?.length);
+
+  r = await api.request("GET", "/api/ai/latest-stories?category=technology&limit=100");
+  const tech = oracleTopicArticles(db, "technology");
+  check("ai/latest-stories?category=<slug> matches through categories (sub-topics too)", r.status === 200 && r.json.data.length > 0 && r.json.data.every((a) => tech.has(a.id)), [r.status, r.json?.data?.length]);
+  const byName = await api.request("GET", "/api/ai/latest-stories?category=Technology&limit=100");
+  check("  by category name, same result", JSON.stringify(byName.json.data.map((a) => a.id)) === JSON.stringify(r.json.data.map((a) => a.id)));
+
+  r = await api.request("GET", "/api/user/channels", { headers: me });
+  check("GET /api/user/channels: own channels with userId", r.status === 200 && r.json.length > 0 && r.json.every((c) => c.userId === DEMO.userId), r.json);
+  const userReads = stub.log.filter((l) => l.table === "users" && /limit=10/.test(l.query));
+  check("  no debug reads of other users", userReads.length === 0, userReads.length);
 }
 
 section("Legacy routes untouched");

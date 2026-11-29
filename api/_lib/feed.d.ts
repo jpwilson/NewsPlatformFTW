@@ -40,6 +40,28 @@ export declare function cardsByIds(sb: any, ids: number[]): Promise<FeedCard[]>;
 export declare function feedPage(sb: any, query: Record<string, unknown>): Promise<{ status: number; body: any }>;
 export declare function myReactions(sb: any, userId: number): Promise<Record<string, boolean>>;
 export declare function _resetFeedState(): void;
+export interface FeedChannel {
+  id: number;
+  name: string;
+  slug: string | null;
+  profileImage: string | null;
+  subscribers: number;
+  articleCount: number;
+  userId: number | null;
+  description?: string;
+}
+export declare function channelStats(sb: any, opts?: { maxAgeMs?: number }): Promise<Map<number, { subscribers: number; articles: number }>>;
+export declare function channelList(sb: any, opts?: { description?: boolean }): Promise<FeedChannel[]>;
+export declare function pickHeroId(sb: any, settings: any): Promise<{ id: number | null; pinned: boolean }>;
+export declare function homeData(sb: any, deps: { getHomepageSettings: () => Promise<any>; now?: number }): Promise<{
+  settings: any;
+  hero: FeedCard | null;
+  heroSponsored: boolean;
+  mostRead: FeedCard[];
+  channels: FeedChannel[];
+  total: number;
+}>;
+export declare function locationSuggestions(sb: any, q: unknown): Promise<string[]>;
 export declare function registerFeedRoutes(
   app: unknown,
   deps: {

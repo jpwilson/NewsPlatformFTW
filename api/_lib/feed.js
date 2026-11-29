@@ -346,6 +346,181 @@ export async function feedPage(sb, query) {
   return { status: 200, body: { items, nextCursor, ...(isFirst ? { total: count ?? items.length } : {}) } };
 }
 
+/* ------------------------------------------------------- channel stats */
+
+/**
+ * Real subscriber and published-article counts per channel, from two narrow
+ * paged scans, memoised 5 minutes. Replaces two count queries per channel.
+ * @returns {Promise<Map<number, { subscribers: number, articles: number }>>}
+ */
+export function channelStats(sb, { maxAgeMs = STATS_MS } = {}) {
+  const hit = statsMemo.get(sb);
+  if (hit && Date.now() - hit.at < maxAgeMs) return hit.promise;
+  const promise = (async () => {
+    const [subs, arts] = await Promise.all([
+      fetchAllRows(() => sb.from("subscriptions").select("channel_id").order("id"), { maxRows: SCAN_MAX }),
+      fetchAllRows(() => sb.from("articles").select("channel_id").eq("published", true).order("id"), { maxRows: SCAN_MAX }),
+    ]);
+    const out = new Map();
+    const entry = (id) => {
+      const k = Number(id);
+      if (!out.has(k)) out.set(k, { subscribers: 0, articles: 0 });
+      return out.get(k);
+    };
+    for (const r of subs) entry(r.channel_id).subscribers++;
+    for (const r of arts) entry(r.channel_id).articles++;
+    return out;
+  })();
+  statsMemo.set(sb, { at: Date.now(), promise });
+  promise.catch(() => statsMemo.delete(sb));
+  return promise;
+}
+
+/** Plain text of a channel description, at most `max` characters. */
+const plainText = (html, max) => {
+  const t = String(html || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s.,;:!?-]+$/, "")}…`;
+};
+
+/**
+ * Channels with at least one published article, most subscribers first (ties:
+ * more articles, then lower id). Shape of GET /api/feed/channels; with
+ * `{ description: true }` each also carries a 160-character plain description.
+ */
+export async function channelList(sb, { description = false } = {}) {
+  const [stats, rows] = await Promise.all([
+    channelStats(sb),
+    fetchAllRows(
+      () => sb.from("channels").select(`id, name, slug, profile_image, user_id, admin_subscriber_count${description ? ", description" : ""}`).order("id"),
+      { maxRows: SCAN_MAX }
+    ),
+  ]);
+  return rows
+    .map((c) => {
+      const st = stats.get(Number(c.id)) || { subscribers: 0, articles: 0 };
+      const item = {
+        id: c.id,
+        name: c.name || "",
+        slug: c.slug || null,
+        profileImage: c.profile_image || null,
+        subscribers: st.subscribers + (c.admin_subscriber_count || 0),
+        articleCount: st.articles,
+        userId: c.user_id ?? null,
+      };
+      if (description) item.description = plainText(c.description, 160);
+      return item;
+    })
+    .filter((c) => c.articleCount > 0)
+    .sort((a, b) => b.subscribers - a.subscribers || b.articleCount - a.articleCount || a.id - b.id);
+}
+
+/* ------------------------------------------------------------------ home */
+
+const WINDOW_HOURS = { "24h": 24, "7d": 24 * 7, "30d": 24 * 30 };
+
+/** Published article ids by views (ties: newer), optionally created at or after `since`. */
+async function topByViews(sb, { since = null, limit }) {
+  let q = sb.from("articles").select("id").eq("published", true);
+  if (since) q = q.gte("created_at", since);
+  const { data, error } = await q
+    .order("view_count", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data || []).map((r) => r.id);
+}
+
+/**
+ * The hero id for the homepage settings (same rules the browser used to
+ * apply over the newest 1,000; see docs/feed-api.md).
+ */
+export async function pickHeroId(sb, settings) {
+  const mode = settings.heroMode;
+  if ((mode === "manual" || mode === "manual_sponsored") && settings.featuredArticleId != null) {
+    const { data, error } = await sb.from("articles").select("id").eq("published", true).eq("id", settings.featuredArticleId).limit(1);
+    if (error) throw error;
+    if (data && data[0]) return { id: data[0].id, pinned: true };
+  }
+  const { data: newest, error } = await sb
+    .from("articles")
+    .select("id, created_at")
+    .eq("published", true)
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  if (!newest || !newest[0]) return { id: null, pinned: false };
+  if (mode === "newest") return { id: newest[0].id, pinned: false };
+  if (mode === "most_read_all_time") return { id: (await topByViews(sb, { limit: 1 }))[0] ?? null, pinned: false };
+  const hours = Number(settings.heroRecencyHours) || 24;
+  const since = newest[0].created_at ? new Date(Date.parse(newest[0].created_at) - hours * 3600_000).toISOString() : null;
+  return { id: (await topByViews(sb, { since, limit: 1 }))[0] ?? newest[0].id, pinned: false };
+}
+
+/** Body of GET /api/home. */
+export async function homeData(sb, { getHomepageSettings, now = Date.now() }) {
+  const settings = await getHomepageSettings();
+  const hours = WINDOW_HOURS[settings.mostReadWindow];
+  const since = hours ? new Date(now - hours * 3600_000).toISOString() : null;
+  const [hero, windowed, channels, countRes] = await Promise.all([
+    pickHeroId(sb, settings),
+    topByViews(sb, { since, limit: 5 }),
+    channelList(sb, { description: true }),
+    sb.from("articles").select("id", { count: "exact", head: true }).eq("published", true),
+  ]);
+  if (countRes.error) throw countRes.error;
+  const mostReadIds = windowed.length || !since ? windowed : await topByViews(sb, { limit: 5 });
+  const cards = await cardsByIds(sb, [...(hero.id != null ? [hero.id] : []), ...mostReadIds]);
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  return {
+    settings,
+    hero: hero.id != null ? byId.get(Number(hero.id)) || null : null,
+    heroSponsored: settings.heroMode === "manual_sponsored" && hero.pinned,
+    mostRead: mostReadIds.map((id) => byId.get(Number(id))).filter(Boolean),
+    channels: channels.slice(0, 12),
+    total: countRes.count ?? 0,
+  };
+}
+
+/* ------------------------------------------------------------- locations */
+
+/** Up to 8 distinct locations containing `q`, most used first. */
+export async function locationSuggestions(sb, rawQ) {
+  const q = cleanLocation(rawQ);
+  if (q.length < 2) return [];
+  const rows = await fetchAllRows(
+    () => sb.from("articles").select("location").eq("published", true).ilike("location", `%${q}%`).order("id", { ascending: false }),
+    { maxRows: 5000 }
+  );
+  const counts = new Map();
+  for (const r of rows) {
+    const loc = String(r.location || "").trim();
+    if (!loc) continue;
+    const key = loc.toLowerCase();
+    const e = counts.get(key) || { loc, n: 0 };
+    e.n++;
+    counts.set(key, e);
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.n - a.n || a.loc.localeCompare(b.loc))
+    .slice(0, 8)
+    .map((e) => e.loc);
+}
+
 /* ------------------------------------------------------------ reactions */
 
 /**
@@ -388,6 +563,32 @@ export function registerFeedRoutes(app, deps) {
       sendPublic(res, status, body);
     } catch (err) {
       fail(res, "GET /api/feed", err);
+    }
+  });
+
+  app.get("/api/home", async (req, res) => {
+    try {
+      const getHomepageSettings = deps.getHomepageSettings || (async () => ({}));
+      sendPublic(res, 200, await homeData(supabase, { getHomepageSettings }));
+    } catch (err) {
+      fail(res, "GET /api/home", err);
+    }
+  });
+
+  app.get("/api/feed/channels", async (req, res) => {
+    try {
+      sendPublic(res, 200, await channelList(supabase));
+    } catch (err) {
+      fail(res, "GET /api/feed/channels", err);
+    }
+  });
+
+  app.get("/api/feed/locations", async (req, res) => {
+    try {
+      const q = String(first(req.query.q) ?? "");
+      sendPublic(res, 200, { locations: q.trim().length > 80 ? [] : await locationSuggestions(supabase, q) });
+    } catch (err) {
+      fail(res, "GET /api/feed/locations", err);
     }
   });
 
