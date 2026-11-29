@@ -3,7 +3,8 @@
  * Serves complete, indexable article HTML — full body, OG/Twitter tags, and
  * NewsArticle JSON-LD — to bot user-agents (rewritten here via vercel.json),
  * and the same for channel pages (/channels/<id>: name, description, the
- * latest 50 articles, ItemList JSON-LD).
+ * latest 50 articles, ItemList JSON-LD) and topic pages (/topics and
+ * /topics/<slug>, round 2).
  * Humans never see this; they get the SPA.
  */
 
@@ -11,7 +12,18 @@ import { createClient } from '@supabase/supabase-js';
 
 import { sanitizeArticleHtml } from './_lib/sanitize-article-html.js';
 import { recordPageEvent } from './_lib/analytics.js';
-import { LIST_COLUMNS, PAGE_SIZE, crawlerName, renderChannelPage, withTimeout } from './_lib/crawler-pages.js';
+import {
+  LIST_COLUMNS,
+  PAGE_SIZE,
+  crawlerName,
+  renderChannelPage,
+  renderTopicPage,
+  renderTopicsIndexPage,
+  topicIndexGroups,
+  withTimeout,
+} from './_lib/crawler-pages.js';
+import { loadTopicIndex } from './_lib/topics.js';
+import { topicSlug } from '../shared/topics.js';
 import { isSafeUrl } from '../shared/article-html-policy.js';
 import {
   LAST_EDITED_IS_TRUSTWORTHY,
@@ -117,6 +129,69 @@ async function channelPage(req, res, { key, bot }) {
   return res.status(200).send(html);
 }
 
+/**
+ * Topic pages for crawlers: /topics (every indexable topic) and
+ * /topics/<slug> (newest 50 articles). Published only: the topic counts and
+ * the article list both filter `published = true` (the service key bypasses
+ * RLS). Unknown or empty topics are a 404 with no-store.
+ */
+async function topicPage(req, res, { slug, bot }) {
+  const path = slug ? `/topics/${slug}` : '/topics';
+  const index = await loadTopicIndex(supabase);
+  let html;
+  if (!slug) {
+    html = renderTopicsIndexPage({ groups: topicIndexGroups(index) });
+  } else {
+    const topic = index.get(slug);
+    if (!topic) {
+      await logBotHit(req, bot, { path, article_id: null, status: 404 });
+      return noStore(res).status(404).end('Topic not found');
+    }
+    const { data: articles, count, error } = await supabase
+      .from('articles')
+      .select(`${LIST_COLUMNS}, channel:channels ( id, name, slug ), tf:article_categories!inner ( category_id )`, { count: 'exact' })
+      .eq('published', true)
+      .in('tf.category_id', [...topic.ids])
+      .order('created_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+      .limit(PAGE_SIZE);
+    if (error) throw error;
+    html = renderTopicPage({
+      topic,
+      parents: index.parentsOf(topic.slug),
+      children: index.childrenOf(topic.slug),
+      articles: Array.isArray(articles) ? articles : [],
+      total: count ?? undefined,
+    });
+  }
+  await logBotHit(req, bot, { path, article_id: null, status: 200 });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
+  return res.status(200).send(html);
+}
+
+/**
+ * The article's topic (primary category first) as { slug, name }, or null.
+ * One small read: the topic of a published, tagged article always has at
+ * least one article, so the whole topic index is not needed here.
+ */
+async function articleTopic(articleId) {
+  try {
+    const { data } = await supabase
+      .from('article_categories')
+      .select('category_id, is_primary, categories:category_id ( name )')
+      .eq('article_id', articleId)
+      .order('is_primary', { ascending: false, nullsFirst: false })
+      .order('category_id', { ascending: true })
+      .limit(5);
+    const row = (Array.isArray(data) ? data : []).find((r) => r && r.categories && topicSlug(r.categories.name));
+    return row ? { slug: topicSlug(row.categories.name), name: String(row.categories.name) } : null;
+  } catch (err) {
+    console.error('Prerender: topic lookup failed:', err);
+    return null;
+  }
+}
+
 export default async function handler(req, res) {
   try {
     // Resolve the requested path
@@ -150,6 +225,17 @@ export default async function handler(req, res) {
         return noStore(res).status(404).end();
       }
       return await channelPage(req, res, { key, bot });
+    }
+
+    const topicRef = String(path).match(/^\/?topics(?:\/([^/?#]+))?\/?$/);
+    if (topicRef) {
+      let slug = '';
+      try {
+        slug = topicRef[1] ? decodeURIComponent(topicRef[1]).toLowerCase() : '';
+      } catch {
+        return noStore(res).status(404).end();
+      }
+      return await topicPage(req, res, { slug, bot });
     }
 
     if (!path.includes('/articles/')) {
@@ -219,6 +305,11 @@ export default async function handler(req, res) {
     // last_edited is bumped by every view (see shared/article-media.js).
     const modifiedAt = LAST_EDITED_IS_TRUSTWORTHY ? article.last_edited || publishedAt : publishedAt;
 
+    // The article's topic page (a crawl path into /topics/<slug>).
+    const topic = await articleTopic(article.id);
+    const topicUrl = topic ? `${SITE}/topics/${encodeURIComponent(topic.slug)}` : null;
+    const section = topic ? topic.name : article.category || null;
+
     // Other stories from the channel: real links for crawlers to follow.
     let moreFromChannel = [];
     if (channel?.id) {
@@ -253,7 +344,7 @@ export default async function handler(req, res) {
       },
       mainEntityOfPage: { '@type': 'WebPage', '@id': articleUrl },
       isAccessibleForFree: true,
-      ...(article.category ? { articleSection: article.category } : {}),
+      ...(section ? { articleSection: section } : {}),
     };
     const breadcrumbs = {
       '@context': 'https://schema.org',
@@ -317,7 +408,7 @@ export default async function handler(req, res) {
     <meta name="robots" content="max-image-preview:large" />
     ${publishedAt ? `<meta property="article:published_time" content="${escapeHtml(publishedAt)}" />` : ''}
     ${modifiedAt ? `<meta property="article:modified_time" content="${escapeHtml(modifiedAt)}" />` : ''}
-    ${article.category ? `<meta property="article:section" content="${escapeHtml(article.category)}" />` : ''}
+    ${section ? `<meta property="article:section" content="${escapeHtml(section)}" />` : ''}
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
@@ -341,6 +432,7 @@ export default async function handler(req, res) {
   </head>
   <body>
     <article>
+      ${topicUrl ? `<p class="kicker"><a href="${escapeHtml(topicUrl)}">${escapeHtml(topic.name)}</a></p>` : ''}
       <h1>${title}</h1>
       ${dekHtml}
       <p class="byline">By ${
@@ -354,7 +446,7 @@ export default async function handler(req, res) {
       ${moreHtml}
       <p><a href="${articleUrlAttr}">Read on NewsPlatform</a> · ${
         channelUrl ? `<a href="${escapeHtml(channelUrl)}">${escapeHtml(channelName)}</a> · ` : ''
-      }<a href="${SITE}/latest">Latest stories</a> · <a href="${SITE}/">More stories</a></p>
+      }${topicUrl ? `<a href="${escapeHtml(topicUrl)}">More on ${escapeHtml(topic.name)}</a> · ` : ''}<a href="${SITE}/latest">Latest stories</a> · <a href="${SITE}/topics">Topics</a> · <a href="${SITE}/">More stories</a></p>
     </nav>
   </body>
 </html>`;

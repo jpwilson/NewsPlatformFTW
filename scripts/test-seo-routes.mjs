@@ -90,6 +90,22 @@ function seed() {
       { id: 3, article_id: 4, image_url: `${SB_HOST_URL}/storage/v1/object/public/article-images/c/draft.jpg`, caption: "", order: 0 },
     ],
     article_views: [],
+    // Topics (round 2): a duplicate name under one parent, a thin topic and
+    // a topic whose only article is a draft.
+    categories: [
+      { id: 1, name: "Technology", parent_id: null },
+      { id: 2, name: "Artificial Intelligence", parent_id: 1 },
+      { id: 3, name: "Artificial Intelligence", parent_id: 1 },
+      { id: 4, name: "Chess", parent_id: null },
+      { id: 5, name: "Secrets", parent_id: null },
+    ],
+    article_categories: [
+      { article_id: 1, category_id: 2, is_primary: true },
+      { article_id: 2, category_id: 3, is_primary: true },
+      { article_id: 2, category_id: 4, is_primary: false },
+      { article_id: 3, category_id: 1, is_primary: true },
+      { article_id: 4, category_id: 5, is_primary: true },
+    ],
   };
 }
 
@@ -137,6 +153,8 @@ section("GET /sitemap.xml");
   );
   check("no signed URL anywhere", !r.text.includes("token=") && !r.text.includes("/object/sign/"));
   check("channels listed", r.text.includes(`<loc>${SITE}/channels/10</loc>`) && r.text.includes(`<loc>${SITE}/channels/20</loc>`));
+  check("topic index and indexable topics listed (3+ articles)", r.text.includes(`<loc>${SITE}/topics</loc>`) && /<loc>https:\/\/www\.newsplatform\.org\/topics\/technology<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/.test(r.text));
+  check("thin and draft-only topics not listed", !r.text.includes("/topics/artificial-intelligence") && !r.text.includes("/topics/chess") && !r.text.includes("/topics/secrets"));
 }
 
 section("GET /news-sitemap.xml");
@@ -262,6 +280,37 @@ section("channel pages for crawlers (api/prerender-article.js)");
 }
 
 /* ------------------------------------------------------------------ RSS */
+
+section("topic pages for crawlers (api/prerender-article.js)");
+{
+  let r = await prerenderGet("/topics/technology", GOOGLEBOT);
+  const html = r.body;
+  check("200 HTML, cached 600 s", r.statusCode === 200 && /text\/html/.test(r.headers["content-type"]) && r.headers["cache-control"] === "public, s-maxage=600, stale-while-revalidate=3600", [r.statusCode, r.headers]);
+  check("canonical", html.includes(`<link rel="canonical" href="${SITE}/topics/technology" />`));
+  check("indexable: no noindex", !/noindex/.test(html));
+  check("one h1 with the name", (html.match(/<h1/g) || []).length === 1 && html.includes("<h1>Technology</h1>"));
+  check("lists its articles and its sub-topic's (merged duplicate) once", [1, 2, 3].every((id) => html.includes(`href="${SITE}/articles/${id}/2026-01-01-story-${id}"`)) && (html.match(/class="np-item"/g) || []).length === 3);
+  check("never the draft", !html.includes("Secret draft") && !html.includes("/articles/4/"));
+  check("links its sub-topic", html.includes(`href="${SITE}/topics/artificial-intelligence"`));
+  const ld = ldBlocks(html)[0];
+  check("CollectionPage + BreadcrumbList + ItemList JSON-LD", ld?.["@type"] === "CollectionPage" && ld.breadcrumb?.["@type"] === "BreadcrumbList" && ld.mainEntity?.["@type"] === "ItemList" && ld.mainEntity.numberOfItems === 3, ld);
+  r = await prerenderGet("/topics/artificial-intelligence", GOOGLEBOT);
+  check("thin topic (2): 200 with noindex,follow and a breadcrumb to its parent", r.statusCode === 200 && r.body.includes('<meta name="robots" content="noindex,follow" />') && r.body.includes(`href="${SITE}/topics/technology"`), r.statusCode);
+  r = await prerenderGet("/topics/secrets", GOOGLEBOT);
+  check("draft-only topic → 404 no-store", r.statusCode === 404 && /no-store/.test(r.headers["cache-control"]), r.statusCode);
+  r = await prerenderGet("/topics/nope", GOOGLEBOT);
+  check("unknown topic → 404", r.statusCode === 404);
+  r = await prerenderGet("/topics", GOOGLEBOT);
+  check("/topics: 200, canonical, indexable topics only", r.statusCode === 200 && r.body.includes(`<link rel="canonical" href="${SITE}/topics" />`) && r.body.includes(`href="${SITE}/topics/technology"`) && !r.body.includes("/topics/chess") && !r.body.includes("/topics/secrets"), r.statusCode);
+  check("/topics JSON-LD parses", ldBlocks(r.body)[0]?.mainEntity?.["@type"] === "ItemList");
+  for (const name of ["Technology", "Artificial Intelligence", "Chess"]) {
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    r = await prerenderGet(`/topics/${slug}`, GOOGLEBOT);
+    check(`category "${name}" (has an article) resolves to a 200`, r.statusCode === 200, r.statusCode);
+  }
+  r = await prerenderGet("/articles/1/2026-01-01-story-1", GOOGLEBOT);
+  check("article crawler page links its topic and names it as articleSection", r.body.includes(`href="${SITE}/topics/artificial-intelligence"`) && ldBlocks(r.body).some((b) => b.articleSection === "Artificial Intelligence"), r.statusCode);
+}
 
 section("RSS feeds");
 {

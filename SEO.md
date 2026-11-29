@@ -86,7 +86,7 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 | `/`, `/about`, `/faq`, `/compare/*`, `/alternatives`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
-| `/articles/<id>/<slug>` and `/channels/<id>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
+| `/articles/<id>/<slug>`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
 | `/media/<path>` | `api/media.js` (permanent image URLs) |
 | app routes (`/profile`, `/admin`, `/channels/<id>`, `/articles/<id>/<slug>`, … — see `shared/spa-routes.js`) | `app.html` (SPA shell) |
 | everything else | `api/not-found.js` — a real **404** with `noindex`, not the SPA shell with a 200 |
@@ -106,7 +106,7 @@ only had lowercase `googlebot`/`bingbot`, which do not match the real
 **One crawler list, two places**: `CRAWLER_TOKENS` in
 `api/_lib/crawler-pages.js` (the prerenderer asks `crawlerName()` whether it
 is talking to a crawler) and the `has.value` regex of every user-agent
-rewrite in `vercel.json` (articles and channels). `npm run check:seo` fails if
+rewrite in `vercel.json` (articles, channels and topics). `npm run check:seo` fails if
 the rewrites do not all carry the identical regex, if its tokens differ from
 `CRAWLER_TOKENS` (case aside), or if a crawler rewrite sits after the SPA
 rewrite for the same path (it would never fire). Add a crawler in both places.
@@ -155,6 +155,22 @@ until you do. The list itself is styled by a small inline stylesheet
 (`np-*` classes), because Tailwind keeps only class names it finds under
 `client/src`.
 
+- **`/topics`** and **`/topics/<slug>`** for crawlers (round 2;
+  `api/prerender-article.js`, `renderTopicsIndexPage` / `renderTopicPage`).
+  A topic is every category whose name gives the same slug (`topicSlug` in
+  `shared/topics.js`), plus its sub-categories, so duplicate category rows are
+  one page. A topic page lists the newest 50 published articles with a
+  breadcrumb, sub-topic links, `CollectionPage` + `ItemList` +
+  `BreadcrumbList` JSON-LD and a canonical. Topics with 3 or more published
+  articles are indexable (in the sitemap and on `/topics`); 1 or 2 articles
+  get `noindex,follow`; none (or an unknown slug) is a 404 with `no-store`.
+  Counts come from `loadTopicIndex` (`api/_lib/topics.js`): narrow paged
+  scans of published articles only, memoised 10 minutes. People get the SPA
+  (`/topics`, `/topics/:slug` and `/search` are in `shared/spa-routes.js`),
+  and the article crawler page links its topic. `/search` is never indexed:
+  `X-Robots-Tag: noindex` in `vercel.json`, `noindex,follow` on the page and
+  `Disallow: /search` in every robots group.
+
 Crawler hits on article, channel and `/latest` pages are logged through
 `recordPageEvent(…, { kind: "bot", bot, path, article_id, status })`
 (`api/_lib/analytics.js`), awaited for at most 250 ms.
@@ -163,7 +179,7 @@ Crawler hits on article, channel and `/latest` pages are logged through
 
 | URL | Contents |
 |---|---|
-| `/sitemap.xml` | Home, marketing pages, every channel and every published article. Read from the database in pages of 1,000 (one large query is silently cut at Supabase's row cap). Each article carries `lastmod` = its publish date and its cover as `image:image` (absolute `/media/` URL). |
+| `/sitemap.xml` | Home, marketing pages, `/topics` and every indexable topic (`lastmod` = its newest article), every channel and every published article. Read from the database in pages of 1,000 (one large query is silently cut at Supabase's row cap). Each article carries `lastmod` = its publish date and its cover as `image:image` (absolute `/media/` URL). |
 | `/news-sitemap.xml` | Google News: published articles from the last 48 hours (at most 1,000), with `news:publication` (NewsPlatform, `en`), `news:publication_date`, `news:title` and the cover as `image:image`. Empty (but valid) when nothing was published in 48 hours. |
 | `/rss.xml`, `/channels/<id>/rss.xml` | The latest 50 articles: `description` is the excerpt (standfirst or first paragraph), `content:encoded` the full body through the server sanitiser with absolute `/media/` photo URLs, `enclosure` the cover, plus `atom:link rel="self"`. |
 
