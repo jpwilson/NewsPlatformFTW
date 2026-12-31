@@ -10,3 +10,5 @@ export declare const ALLOWED_STYLE_PROPS: Record<string, RegExp>;
 export declare function allAllowedAttrs(): string[];
 export declare function isSafeUrl(url: unknown): boolean;
 export declare function isAllowedIframeUrl(url: unknown): boolean;
+export declare const OUTBOUND_REL: string;
+export declare function isOutboundUrl(url: unknown): boolean;

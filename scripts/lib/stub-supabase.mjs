@@ -490,7 +490,14 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
 
     if (req.method === "POST") {
       const items = Array.isArray(body) ? body : [body];
+      const upsert = prefer.includes("resolution=merge-duplicates");
       const inserted = items.map((item) => {
+        const existing = upsert && item.id !== undefined ? rows.find((r) => r.id === item.id) : undefined;
+        if (existing) {
+          Object.assign(existing, item);
+          trigger(name, existing, false);
+          return existing;
+        }
         const row = { ...item };
         if (row.id === undefined) row.id = ++seq[name] || (seq[name] = 1);
         else seq[name] = Math.max(seq[name] || 0, Number(row.id) || 0);

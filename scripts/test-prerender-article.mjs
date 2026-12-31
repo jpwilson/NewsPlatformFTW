@@ -219,6 +219,8 @@ const leaked = hostile.filter((html) => {
   return /<script/i.test(out) || /<[a-z][^>]*\son\w+\s*=/i.test(out) || /<(svg|math|textarea|xmp|noscript|option)\b/i.test(out);
 });
 check("raw-text element payloads stay inert", leaked.length === 0, leaked.join(" | "));
+const rels = sanitizeArticleHtml('<a href="https://shop.example/" rel="dofollow">a</a><a href="https://www.newsplatform.org/faq" rel="x">b</a><a href="/about">c</a>');
+check("outbound links are ugc nofollow, own links are not", rels === '<a href="https://shop.example/" rel="ugc nofollow noopener">a</a><a href="https://www.newsplatform.org/faq">b</a><a href="/about">c</a>', rels);
 
 // 6. Images: cover rule, duplicates, permanent URLs (shared/article-media.js).
 const SB = "https://mwrhaqghxatfwzsjjfrv.supabase.co";

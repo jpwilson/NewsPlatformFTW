@@ -262,7 +262,7 @@ export function syntheticSeed(n, { seed = 42, supabaseUrl = "https://stub.supaba
     reactions,
     subscriptions,
     article_views: [],
-    homepage_settings: [{ id: 1, hero_mode: "recency_most_read", hero_recency_hours: 24, featured_article_id: null, most_read_window: "7d", show_reading_now: true }],
+    homepage_settings: [{ id: 1, hero_mode: "recency_most_read", hero_recency_hours: 24, featured_article_id: null, most_read_window: "7d", show_reading_now: true, front_page_user_ids: [] }],
   };
   const facts = {
     n,

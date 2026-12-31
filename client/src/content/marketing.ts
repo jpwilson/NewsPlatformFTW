@@ -12,8 +12,10 @@
 
 import { SITE_URL, ONE_LINER, FOOTER_LINKS } from "./site";
 export { SITE_URL };
-export const LAST_UPDATED = "October 2026";
-export const LAST_UPDATED_ISO = "2026-10-21";
+export const LAST_UPDATED = "December 2026";
+export const LAST_UPDATED_ISO = "2026-12-31";
+/** When the facts about other platforms were last checked. */
+const COMPETITORS_CHECKED = "October 2026";
 
 /* ------------------------------------------------------------------ types */
 
@@ -94,7 +96,7 @@ const home: MarketingPage = {
         {
           t: "ul",
           items: [
-            "<strong>Read the front page.</strong> The homepage lists articles from every channel, newest first, with a lead story at the top and a most-read rail alongside it.",
+            "<strong>Read the front page.</strong> The homepage lists stories from channels we have reviewed, newest first, with a lead story at the top and a most-read rail alongside it.",
             "<strong>Browse by category.</strong> Articles are filed under " +
               CATEGORIES +
               ", with a category ribbon across the top of the site.",
@@ -114,7 +116,7 @@ const home: MarketingPage = {
           items: [
             "<strong>Create a free account.</strong> Email and password, or sign in with Google.",
             "<strong>Create a channel.</strong> Give it a name, a description, images and a category focus. A channel is your publishing space on NewsPlatform.",
-            "<strong>Write and publish.</strong> Articles get a permanent URL of the form <code>/articles/&lt;id&gt;/&lt;slug&gt;</code>, are listed on the homepage and your channel page, and appear in the site sitemap and RSS feed.",
+            "<strong>Write and publish.</strong> Articles get a permanent URL of the form <code>/articles/&lt;id&gt;/&lt;slug&gt;</code>, are listed on your channel page, on the Latest page and in search, and appear in the site sitemap and RSS feed.",
             "<strong>Build an audience.</strong> Readers subscribe to your channel; your subscriber count is public on the channel page. You can edit, unpublish or delete anything you publish at any time.",
           ],
         },
@@ -130,7 +132,7 @@ const home: MarketingPage = {
         {
           t: "ul",
           items: [
-            "<strong>Chronological, not algorithmic.</strong> Newest published articles come first. A channel with three subscribers can lead the homepage.",
+            "<strong>Newest first, the same for everyone.</strong> The homepage lists stories from channels we have reviewed, with the newest at the top. Subscriber numbers play no part, and promotional posts are left off.",
             "<strong>Free to publish.</strong> There is no subscription fee and no upfront cost to create a channel or publish articles.",
             "<strong>Channels, not single-author blogs.</strong> One account can run several channels, and a channel can represent a person, a newsroom or a topic desk.",
             "<strong>Built to be read by machines too.</strong> Article pages are prerendered for crawlers with NewsArticle structured data, and there is a public JSON API and RSS.",
@@ -189,7 +191,7 @@ const about: MarketingPage = {
       blocks: [
         {
           t: "p",
-          text: "NewsPlatform is a place to publish and read journalism. Writers create a channel — their own branded space on the site — and publish articles to it. Those articles appear on the NewsPlatform homepage alongside everyone else's, newest first, so a one-person channel sits in the same feed as a larger newsroom.",
+          text: "NewsPlatform is a place to publish and read journalism. Writers create a channel — their own branded space on the site — and publish articles to it. Every article has its own permanent page and is listed on its channel, in search and on the Latest page. The homepage lists stories from channels we have reviewed, newest first, so a one-person channel can sit next to a larger newsroom.",
         },
         {
           t: "p",
@@ -258,7 +260,7 @@ const about: MarketingPage = {
         {
           t: "ul",
           items: [
-            '<a href="/compare/substack">NewsPlatform vs Substack</a> — newsletters and paid subscriptions versus a free open front page.',
+            '<a href="/compare/substack">NewsPlatform vs Substack</a> — newsletters and paid subscriptions versus a free, open news site.',
             '<a href="/compare/medium">NewsPlatform vs Medium</a> — a general-interest writing platform versus a news-shaped one.',
             '<a href="/compare/ghost">NewsPlatform vs Ghost</a> — self-hosted software you run versus a hosted platform you join.',
             '<a href="/alternatives">Best platforms for independent journalists</a> — the honest round-up, including when NewsPlatform is the wrong choice.',
@@ -295,7 +297,7 @@ const howItWorks: MarketingPage = {
         { t: "h3", text: "1. Browse the front page" },
         {
           t: "p",
-          text: "The homepage lists articles from every channel on the platform, newest first by the time the article was created. You do not need an account, and nothing is personalised to you \u2014 every reader sees the same page. Two slots are not purely newest-first: the lead story at the top, and a \u201cMost read\u201d rail ranked by view count.",
+          text: "The homepage lists stories from channels we have reviewed, newest first by the time the article was created. Every published article, from every channel, is on the <a href=\"/latest\">Latest</a> page. You do not need an account, and nothing is personalised to you \u2014 every reader sees the same page. Two slots are not purely newest-first: the lead story at the top, and a \u201cMost read\u201d rail ranked by view count.",
         },
         { t: "h3", text: "2. Filter by category" },
         {
@@ -351,7 +353,7 @@ const howItWorks: MarketingPage = {
         { t: "h3", text: "4. Build an audience" },
         {
           t: "p",
-          text: "Published articles appear on the homepage feed, in the category they are filed under, on your channel page, in the RSS feeds and in the sitemap. Readers who like your work subscribe to the channel.",
+          text: "Published articles appear on your channel page, in the category they are filed under, in search, on the Latest page, in the RSS feeds and in the sitemap. Stories from channels we have reviewed also appear on the homepage. Readers who like your work subscribe to the channel.",
         },
         { t: "h3", text: "5. Stay in control" },
         {
@@ -366,9 +368,9 @@ const howItWorks: MarketingPage = {
         {
           t: "ul",
           items: [
-            "The story list is newest-first, so small channels get the same shot at the front page as large ones.",
+            "The homepage story list is newest-first and comes from channels we have reviewed. Subscriber numbers play no part, so a small reviewed channel gets the same place as a large one.",
             "Breaking stories surface immediately rather than waiting to be recommended.",
-            "The lead story at the top of the homepage is chosen by a platform setting: by default the most-read story among the most recent day of articles, and it can also be set to the newest story, the most-read of all time, or an article pinned by the editor \u2014 pinned sponsored items are labelled as sponsored.",
+            "The lead story at the top of the homepage is chosen by a platform setting: by default the most-read story from the most recent day of articles, preferring one with a photo, and it can also be set to the newest story, the most-read of all time, or an article pinned by the editor \u2014 pinned sponsored items are labelled as sponsored.",
             "A \u201cMost read\u201d rail ranks stories by view count within a set time window.",
             "Nothing published is hidden from the feed; all published articles are discoverable.",
             "Article pages are prerendered for search engines and AI crawlers with structured data, so stories are indexable the moment they go live.",
@@ -410,7 +412,7 @@ const forWriters: MarketingPage = {
     "NewsPlatform is a free publishing platform for independent journalists and small newsrooms: your own channel, a rich editor, permanent article URLs, RSS, and a publishing API.",
   h1: "Publishing on NewsPlatform",
   kicker: "For writers",
-  lead: "NewsPlatform is a free publishing platform for independent journalists, bloggers and small newsrooms: you run a channel, you publish articles, and your work appears on a shared front page next to everyone else's.",
+  lead: "NewsPlatform is a free publishing platform for independent journalists, bloggers and small newsrooms: you run a channel, you publish articles, and each one gets a permanent page, a place in its topic section and a listing in site search, RSS and the sitemap.",
   trail: [],
   sections: [
     {
@@ -422,7 +424,7 @@ const forWriters: MarketingPage = {
             "<strong>Your own channel.</strong> A named, described, branded page with a profile image, banner, category focus and public subscriber count. One account can run more than one channel.",
             "<strong>A real editor.</strong> Headings, bold and italic, bullet and numbered lists, links, tables, images with captions, charts, pull quotes and callout boxes.",
             "<strong>Clean, permanent URLs.</strong> Every article lives at <code>/articles/&lt;id&gt;/&lt;slug&gt;</code> and keeps working after edits.",
-            "<strong>A front page you are actually on.</strong> Publishing puts your article at the top of the newest-first homepage story list, not behind a personalised recommender.",
+            "<strong>A reviewed homepage.</strong> The homepage lists stories from channels we have reviewed, newest first, with no personalised recommender. Promotional posts are left off.",
             "<strong>Distribution plumbing.</strong> Site-wide and per-channel RSS, an XML sitemap, and prerendered article HTML with <code>NewsArticle</code> structured data so search engines and AI assistants can read your work without running JavaScript.",
             "<strong>An API.</strong> Publish programmatically with an API key if you already have a CMS or a pipeline — see the <a href=\"/api\">Content API docs</a>.",
             "<strong>Full control.</strong> Edit, unpublish or delete anything, whenever you want, and manage your subscriber list.",
@@ -529,7 +531,11 @@ const faq: MarketingPage = {
     },
     {
       q: "How does NewsPlatform decide what appears on the homepage?",
-      a: "Mostly time. The main story list is newest-first, by the time the article was created, so a channel with a handful of subscribers can appear at the top. Two slots work differently: the lead story is picked by a platform setting \u2014 by default the most-read story among the most recent day of articles, and it can also be set to the newest story, the most-read of all time, or an article pinned by the editor, with sponsored pins labelled as sponsored \u2014 and a \u201cMost read\u201d rail ranks by view count. Nothing is personalised to the individual reader.",
+      a: "Review, then time. The homepage lists stories from channels we have reviewed and leaves promotional posts off. Those stories run newest-first, by the time the article was created, so a channel with a handful of subscribers can appear at the top. Two slots work differently: the lead story is picked by a platform setting \u2014 by default the most-read story from the most recent day of articles, preferring one with a photo, and it can also be set to the newest story, the most-read of all time, or an article pinned by the editor, with sponsored pins labelled as sponsored \u2014 and a \u201cMost read\u201d rail ranks by view count. Nothing is personalised to the individual reader.",
+    },
+    {
+      q: "Why isn't my article on the homepage?",
+      a: 'The homepage lists stories from channels we have reviewed, and a new channel has not been reviewed yet. Your article is still public. It has its own permanent page, and it is listed on your channel page, under its topic if you chose one, in site search, on the <a href="/latest">Latest</a> page, in the RSS feed and in the sitemap.',
     },
     {
       q: "Can I make money writing on NewsPlatform?",
@@ -578,7 +584,7 @@ const compareHub: MarketingPage = {
     "How NewsPlatform compares with Substack, Medium, Ghost and Ground News: what each one is built for, where each is stronger, and which to pick for your situation.",
   h1: "NewsPlatform compared to other platforms",
   kicker: "Comparisons",
-  lead: "NewsPlatform is a free independent news publishing platform with channels and a shared, newest-first front page. This page summarises how it differs from the tools writers most often weigh it against, and links to a detailed comparison for each.",
+  lead: "NewsPlatform is a free independent news publishing platform with channels, topic sections and a newest-first homepage of reviewed channels. This page summarises how it differs from the tools writers most often weigh it against, and links to a detailed comparison for each.",
   dated: true,
   trail: [],
   sections: [
@@ -591,7 +597,7 @@ const compareHub: MarketingPage = {
           rows: [
             [
               "NewsPlatform",
-              "Publishing news articles to a shared, newest-first front page under your own channel",
+              "Publishing news articles under your own channel on a shared news site",
               "—",
             ],
             [
@@ -619,7 +625,7 @@ const compareHub: MarketingPage = {
         {
           t: "p",
           text: "Competitor details are general, publicly documented facts taken from each company's own website as of " +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ". Check their sites for current terms.",
         },
       ],
@@ -644,7 +650,7 @@ const compareHub: MarketingPage = {
         {
           t: "p",
           text: 'People sometimes group these two together because both show news from several sources on one screen. They solve different problems. <a href="https://ground.news" rel="nofollow noopener" target="_blank">Ground News</a> (as of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ", per its website) is an aggregator and analysis tool: it collects coverage of a story from existing outlets and shows how left, centre and right sources framed it. It does not host original articles from individual writers.",
         },
         {
@@ -664,7 +670,7 @@ const vsSubstack: MarketingPage = {
     "An honest comparison of NewsPlatform and Substack for independent writers: free open publishing with channels versus paid email newsletters, and where each one is the better choice.",
   h1: "NewsPlatform vs Substack",
   kicker: "Comparison",
-  lead: "NewsPlatform and Substack are both places an independent writer can publish, but they are shaped differently: NewsPlatform is a free, open news site where you run a channel on a shared front page, and Substack is a newsletter platform built around email and paid subscriptions.",
+  lead: "NewsPlatform and Substack are both places an independent writer can publish, but they are shaped differently: NewsPlatform is a free, open news site where you run a channel alongside other publishers, and Substack is a newsletter platform built around email and paid subscriptions.",
   dated: true,
   trail: [{ name: "Compare", path: "/compare" }],
   sections: [
@@ -675,7 +681,7 @@ const vsSubstack: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Choose Substack</strong> if your plan is to build an email list and charge readers for it. That is what it is built for, and NewsPlatform cannot do it at all.",
-            "<strong>Choose NewsPlatform</strong> if you want your articles to be read on the open web for free, to sit on a shared news front page rather than in an inbox, and to be indexed and citable.",
+            "<strong>Choose NewsPlatform</strong> if you want your articles to be read on the open web for free, to sit on a shared news site rather than in an inbox, and to be indexed and citable.",
             "<strong>Both</strong> is a reasonable answer: publish the article on NewsPlatform and send the newsletter from Substack.",
           ],
         },
@@ -710,7 +716,7 @@ const vsSubstack: MarketingPage = {
             ],
             [
               "Discovery",
-              "Shared newest-first homepage, category sections, channel directory, RSS, sitemap, public JSON API",
+              "Newest-first homepage of reviewed channels, category sections, channel directory, RSS, sitemap, public JSON API",
               "Substack's own network, recommendations between publications, and its app",
             ],
             [
@@ -733,7 +739,7 @@ const vsSubstack: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://substack.com" rel="nofollow noopener" target="_blank">substack.com</a>, Substack is a mature business platform for writers. It handles payments and subscription billing for you, sends your posts by email, supports custom domains, and has a large cross-recommendation network and a reader app that can bring you subscribers you did not go out and find. If the goal is "turn writing into income", that infrastructure is the whole point and NewsPlatform has none of it.',
         },
       ],
@@ -745,7 +751,7 @@ const vsSubstack: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Open by default.</strong> Every article is a free, public web page. Nothing sits behind an email signup or a paywall.",
-            "<strong>A shared front page.</strong> Your article appears on the NewsPlatform homepage next to everyone else's, newest first. On Substack, a new publication starts with an audience of zero and has to be marketed.",
+            "<strong>A shared news site.</strong> Your article is listed in its topic section, in site search and on the Latest page next to everyone else's. Stories from reviewed channels also run on the homepage. On Substack, a new publication starts with an audience of zero and has to be marketed.",
             "<strong>News-shaped.</strong> Channels, categories like Politics, Tech and Science, location tags on stories, and a newest-first story list — the site is organised like a news site, not like a mailing list.",
             "<strong>Free with no revenue cut,</strong> because there is no revenue to cut.",
             "<strong>Built for machine readers.</strong> Prerendered article HTML with structured data, a complete sitemap, RSS and a public read-only JSON API.",
@@ -782,7 +788,7 @@ const vsMedium: MarketingPage = {
     "A fair comparison of NewsPlatform and Medium for writers: a free news publishing platform with channels and a newest-first feed versus a large general-interest writing platform.",
   h1: "NewsPlatform vs Medium",
   kicker: "Comparison",
-  lead: "NewsPlatform and Medium both let you publish articles on someone else's site for free, but Medium is a large general-interest writing platform with a reader membership programme, while NewsPlatform is a news site where each writer runs a channel on a shared, newest-first front page.",
+  lead: "NewsPlatform and Medium both let you publish articles on someone else's site for free, but Medium is a large general-interest writing platform with a reader membership programme, while NewsPlatform is a news site where each writer runs a channel.",
   dated: true,
   trail: [{ name: "Compare", path: "/compare" }],
   sections: [
@@ -846,7 +852,7 @@ const vsMedium: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://medium.com" rel="nofollow noopener" target="_blank">medium.com</a>, Medium is far larger and far better known than NewsPlatform, with an established readership across technology, business, culture and personal essays, a recommendation system that can surface an article long after it was published, and a membership programme through which writers can earn. Its editor and reading experience are polished and heavily used. If you want the biggest possible general audience today, Medium has it.',
         },
       ],
@@ -858,7 +864,7 @@ const vsMedium: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Nothing is member-only.</strong> Every NewsPlatform article is free to read without an account.",
-            "<strong>Time, not taste, orders the story list.</strong> A new article is on the front page the moment it is published, rather than waiting to be recommended.",
+            "<strong>Time orders the story lists.</strong> A new article reaches the Latest page and its topic section within minutes, rather than waiting to be recommended. The homepage uses the same newest-first order for channels we have reviewed.",
             "<strong>Channels are first-class.</strong> Your channel has a description, imagery, a category focus and a public subscriber count, and one account can run several.",
             "<strong>News structure.</strong> Category sections like Politics, Business, Tech, Science and Environment, plus optional location tags on stories.",
             "<strong>Machine-friendly by design.</strong> Prerendered article HTML with NewsArticle structured data, a full sitemap, RSS and a public JSON API for recent stories.",
@@ -895,7 +901,7 @@ const vsGhost: MarketingPage = {
     "Comparing NewsPlatform and Ghost for independent publishers: join a free shared news platform, or run open-source publishing software on your own domain with memberships and email.",
   h1: "NewsPlatform vs Ghost",
   kicker: "Comparison",
-  lead: "NewsPlatform and Ghost answer different questions. Ghost is open-source publishing software you run on your own domain — self-hosted or on their paid managed hosting. NewsPlatform is a free, hosted news platform you join, where your channel sits on a shared front page.",
+  lead: "NewsPlatform and Ghost answer different questions. Ghost is open-source publishing software you run on your own domain — self-hosted or on their paid managed hosting. NewsPlatform is a free, hosted news platform you join, where your channel sits beside other publishers'.",
   dated: true,
   trail: [{ name: "Compare", path: "/compare" }],
   sections: [
@@ -945,7 +951,7 @@ const vsGhost: MarketingPage = {
             ],
             [
               "Built-in audience",
-              "Shared newest-first homepage, category sections and channel directory",
+              "Newest-first homepage of reviewed channels, category sections and channel directory",
               'No guaranteed starting readership \u2014 a new Ghost site begins with no subscribers \u2014 but Ghost ships discovery tools: the Ghost Explore directory, recommendations between publications, and ActivityPub distribution to the social web (per <a href="https://ghost.org/changelog/6/" rel="nofollow noopener" target="_blank">Ghost\'s 6.0 changelog</a>)',
             ],
             [
@@ -963,7 +969,7 @@ const vsGhost: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://ghost.org" rel="nofollow noopener" target="_blank">ghost.org</a>, Ghost is open-source software published under the MIT licence and run by a non-profit foundation, which means you can host it yourself and nobody can change the terms under you. It has built-in memberships and paid subscriptions, newsletter sending, custom themes, a mature editor and a developer API. For anyone who wants their publication to be genuinely theirs — own domain, own design, own subscriber list, own revenue — Ghost does things NewsPlatform does not attempt.',
         },
       ],
@@ -975,7 +981,7 @@ const vsGhost: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Zero setup and zero cost.</strong> No server, no theme, no DNS, no monthly bill. Create a channel and publish.",
-            "<strong>You are not starting from an empty room.</strong> Articles go straight onto a shared front page and into category sections where readers already are.",
+            "<strong>You are not starting from an empty room.</strong> Articles go straight into category sections, site search and the Latest page, where readers already are.",
             "<strong>No maintenance.</strong> Updates, hosting, images, search-engine plumbing and crawler prerendering are handled for you.",
             "<strong>Collective discovery.</strong> A channel directory, newest-first feed and public API that cover every writer on the platform, not just your own site.",
           ],
@@ -1041,7 +1047,7 @@ const alternatives: MarketingPage = {
         },
         {
           t: "p",
-          text: 'NewsPlatform gives each writer a channel — name, description, imagery, category focus, public subscriber count — and puts every published article on a shared newest-first homepage, in a category section, in the site RSS feed and in the XML sitemap. Articles are prerendered as plain HTML with <code>NewsArticle</code> structured data, so search engines and AI assistants can read them without running JavaScript. There is a public read-only JSON API for recent stories and an authenticated write API for publishing programmatically. It is free, with no revenue cut.',
+          text: 'NewsPlatform gives each writer a channel — name, description, imagery, category focus, public subscriber count — and puts every published article on the Latest page, in its category section, in the site RSS feed and in the XML sitemap. Stories from channels we have reviewed also run on the newest-first homepage. Articles are prerendered as plain HTML with <code>NewsArticle</code> structured data, so search engines and AI assistants can read them without running JavaScript. There is a public read-only JSON API for recent stories and an authenticated write API for publishing programmatically. It is free, with no revenue cut.',
         },
         {
           t: "p",
@@ -1059,7 +1065,7 @@ const alternatives: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://substack.com" rel="nofollow noopener" target="_blank">substack.com</a>, Substack is free to start, handles subscription payments for you and takes a percentage of paid-subscription revenue, supports custom domains, and has a large cross-recommendation network and reader app. If your model is paid subscribers, this is the default choice. The trade-off is that the centre of gravity is the inbox rather than an open, browsable news site. Detailed comparison: <a href="/compare/substack">NewsPlatform vs Substack</a>.',
         },
       ],
@@ -1074,7 +1080,7 @@ const alternatives: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://ghost.org" rel="nofollow noopener" target="_blank">ghost.org</a>, Ghost is open-source software under the MIT licence, run by a non-profit foundation, with built-in memberships, paid subscriptions and newsletters. You can self-host it for the cost of a server or pay for their managed hosting. It is the strongest option for a publication that is a business and wants nobody between it and its readers — at the cost of setup, maintenance and starting with no audience. Detailed comparison: <a href="/compare/ghost">NewsPlatform vs Ghost</a>.',
         },
       ],
@@ -1089,7 +1095,7 @@ const alternatives: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://medium.com" rel="nofollow noopener" target="_blank">medium.com</a>, Medium is free to publish on, has a large audience across many topics, runs a paid membership programme through which writers can earn, and surfaces articles through recommendations rather than strictly by date. Some stories are member-only. It is less news-shaped than the others — no category ribbon, no location tags, no channel-level subscriber mechanics. Detailed comparison: <a href="/compare/medium">NewsPlatform vs Medium</a>.',
         },
       ],
@@ -1104,7 +1110,7 @@ const alternatives: MarketingPage = {
         {
           t: "p",
           text: 'As of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ', per <a href="https://wordpress.org" rel="nofollow noopener" target="_blank">wordpress.org</a>, WordPress is free open-source software with an enormous plugin and theme ecosystem, so almost anything — memberships, paywalls, newsletters, multi-author newsrooms — can be bolted on. The cost is that you are responsible for hosting, updates, security and performance, and that it takes real work to get right.',
         },
       ],
@@ -1115,7 +1121,7 @@ const alternatives: MarketingPage = {
         {
           t: "p",
           text: 'People searching for "independent news platforms" often land on <a href="https://ground.news" rel="nofollow noopener" target="_blank">Ground News</a>. It is not a publishing platform: as of ' +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ", per its website, it aggregates coverage from existing outlets and shows how sources across the political spectrum framed the same story. You cannot publish your own reporting to it. It is a reading and media-literacy tool, and a good one, but it does not compete with the platforms above.",
         },
       ],
@@ -1127,7 +1133,7 @@ const alternatives: MarketingPage = {
           t: "table",
           head: ["Platform", "Cost to publish", "Charge readers", "Own domain", "Built-in audience"],
           rows: [
-            ["NewsPlatform", "Free", "No", "No", "Shared front page and channel directory"],
+            ["NewsPlatform", "Free", "No", "No", "Latest page, topic sections and channel directory"],
             ["Substack", "Free to start; cut of paid revenue", "Yes", "Yes", "Recommendation network and app"],
             ["Ghost", "Hosting or managed plan", "Yes", "Yes", "None"],
             ["Medium", "Free", "Via membership programme", "No", "Large general readership"],
@@ -1137,7 +1143,7 @@ const alternatives: MarketingPage = {
         {
           t: "p",
           text: "Competitor facts above are general, publicly published details taken from each company's own site as of " +
-            LAST_UPDATED +
+            COMPETITORS_CHECKED +
             ". Terms change — check the links before deciding.",
         },
       ],
@@ -1343,7 +1349,7 @@ const WEB_APPLICATION = {
   description: ONE_LINER,
   featureList: [
     "Publish articles to your own channel",
-    "Chronological homepage feed with no algorithmic ranking",
+    "Newest-first homepage of reviewed channels, the same for every reader",
     "Category sections and location tags",
     "Channel subscriptions",
     "Site-wide and per-channel RSS feeds",

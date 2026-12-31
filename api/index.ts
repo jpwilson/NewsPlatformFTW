@@ -18,7 +18,7 @@ import {
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
 import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
 import { recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
-import { channelStats, registerFeedRoutes } from "./_lib/feed.js";
+import { channelStats, registerFeedRoutes, REVIEWED_USER_IDS } from "./_lib/feed.js";
 import { loadTopicIndex, registerTopicRoutes } from "./_lib/topics.js";
 import { registerSearchRoutes } from "./_lib/search.js";
 import { topicSlug } from "../shared/topics.js";
@@ -5445,6 +5445,8 @@ const HOMEPAGE_SETTINGS_DEFAULTS = {
   featuredArticleId: null as number | null,
   mostReadWindow: "7d",
   showReadingNow: true,
+  // Accounts whose channels the front page lists; an empty list means everyone's.
+  frontPageUserIds: REVIEWED_USER_IDS,
 };
 
 function mapHomepageSettingsRow(row: any) {
@@ -5458,6 +5460,7 @@ function mapHomepageSettingsRow(row: any) {
       row.most_read_window ?? HOMEPAGE_SETTINGS_DEFAULTS.mostReadWindow,
     showReadingNow:
       row.show_reading_now ?? HOMEPAGE_SETTINGS_DEFAULTS.showReadingNow,
+    frontPageUserIds: (row.front_page_user_ids ?? HOMEPAGE_SETTINGS_DEFAULTS.frontPageUserIds) as number[],
   };
 }
 
@@ -5492,7 +5495,40 @@ function validateHomepageSettingsBody(body: any): string | null {
     typeof body.showReadingNow !== "boolean"
   )
     return "Invalid showReadingNow";
+  if (
+    body.frontPageUsernames !== undefined &&
+    !(
+      Array.isArray(body.frontPageUsernames) &&
+      body.frontPageUsernames.length <= 200 &&
+      body.frontPageUsernames.every((n: unknown) => typeof n === "string" && n.trim() && n.length <= 100)
+    )
+  )
+    return "Invalid frontPageUsernames";
   return null;
+}
+
+/** Account ids for some usernames, or the first username that does not exist. */
+async function userIdsByUsername(usernames: string[]): Promise<{ ids: number[]; missing?: string }> {
+  const names = [...new Set(usernames.map((n) => n.trim()))];
+  if (!names.length) return { ids: [] };
+  const { data, error } = await supabase.from("users").select("id, username").in("username", names);
+  if (error) throw error;
+  const idOf = new Map((data || []).map((u: any) => [u.username, Number(u.id)]));
+  const missing = names.find((n) => !idOf.has(n));
+  return missing ? { ids: [], missing } : { ids: names.map((n) => idOf.get(n) as number) };
+}
+
+/**
+ * The settings as sent to a caller. Which accounts are approved for the front
+ * page is for admins only, as usernames.
+ */
+async function homepageSettingsView(row: any, isAdmin: boolean) {
+  const { frontPageUserIds, ...settings } = mapHomepageSettingsRow(row);
+  if (!isAdmin) return settings;
+  if (!frontPageUserIds.length) return { ...settings, frontPageUsernames: [] };
+  const { data, error } = await supabase.from("users").select("username").in("id", frontPageUserIds).order("username", { ascending: true });
+  if (error) throw error;
+  return { ...settings, frontPageUsernames: (data || []).map((u: any) => u.username as string) };
 }
 
 /** The homepage settings row, mapped (defaults when there is none). */
@@ -5506,9 +5542,10 @@ async function getHomepageSettings() {
   return mapHomepageSettingsRow(data);
 }
 
-// Get homepage algorithm settings (public)
+// Get homepage algorithm settings (public; admins also get the approved accounts)
 app.get("/api/homepage/settings", async (req, res) => {
   try {
+    const uid = await getSupabaseUid(req);
     const { data, error } = await supabase
       .from("homepage_settings")
       .select("*")
@@ -5520,7 +5557,7 @@ app.get("/api/homepage/settings", async (req, res) => {
         .status(500)
         .json({ error: "Failed to fetch homepage settings" });
     }
-    return res.json(mapHomepageSettingsRow(data));
+    return res.json(await homepageSettingsView(data, !!uid && (await isAdminUser(uid))));
   } catch (error) {
     console.error("Error in GET /api/homepage/settings:", error);
     return res.status(500).json({ error: "Server error" });
@@ -5568,6 +5605,11 @@ app.put("/api/homepage/settings", async (req, res) => {
       updates.most_read_window = body.mostReadWindow;
     if (body.showReadingNow !== undefined)
       updates.show_reading_now = body.showReadingNow;
+    if (body.frontPageUsernames !== undefined) {
+      const { ids, missing } = await userIdsByUsername(body.frontPageUsernames);
+      if (missing) return res.status(400).json({ error: `No account named ${missing}` });
+      updates.front_page_user_ids = ids;
+    }
 
     const { data, error } = await supabase
       .from("homepage_settings")
@@ -5575,13 +5617,18 @@ app.put("/api/homepage/settings", async (req, res) => {
       .select()
       .single();
 
+    if (error?.code === "PGRST204" && updates.front_page_user_ids) {
+      return res.status(503).json({
+        error: "The accounts can't be saved until supabase/migrations/20261231000000_front_page_accounts.sql has been run in Supabase. Nothing was saved.",
+      });
+    }
     if (error) {
       console.error("Error updating homepage settings:", error);
       return res
         .status(500)
         .json({ error: "Failed to update homepage settings" });
     }
-    return res.json(mapHomepageSettingsRow(data));
+    return res.json(await homepageSettingsView(data, true));
   } catch (error) {
     console.error("Error in PUT /api/homepage/settings:", error);
     return res.status(500).json({ error: "Server error" });
@@ -5593,7 +5640,7 @@ app.put("/api/homepage/settings", async (req, res) => {
 const SITE_BASE = "https://www.newsplatform.org"; // canonical host (apex 308s here)
 // Last content change to the static marketing pages (see
 // client/src/content/marketing.ts LAST_UPDATED_ISO).
-const PAGES_LASTMOD = "2026-10-21";
+const PAGES_LASTMOD = "2026-12-31";
 
 function xmlEscape(s: any): string {
   return String(s || "")

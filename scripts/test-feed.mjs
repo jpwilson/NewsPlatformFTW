@@ -16,6 +16,7 @@ import { startStubSupabase, timestampKey } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { DEMO, syntheticSeed } from "./lib/seed-data.mjs";
 import { topicSlug } from "../shared/topics.js";
+import { REVIEWED_USER_IDS } from "../api/_lib/feed.js";
 
 const QUICK = process.argv.includes("--quick");
 let failures = 0;
@@ -329,10 +330,9 @@ section("GET /api/home");
     if (algo.heroMode === "most_read_all_time") return list.reduce((m, a) => (a.view_count > m.view_count ? a : m), list[0]);
     const windowMs = (algo.heroRecencyHours || 24) * 3600000;
     const newest = list.reduce((m, a) => Math.max(m, time(a)), 0);
-    let best = list[0];
-    let bestViews = -1;
-    for (const a of list) if (newest - time(a) <= windowMs && a.view_count > bestViews) (bestViews = a.view_count), (best = a);
-    return best;
+    // Most read of the window's 20 most read that has a photo, else the most read.
+    const top = list.filter((a) => newest - time(a) <= windowMs).sort((a, b) => b.view_count - a.view_count).slice(0, 20);
+    return top.find((a) => db.article_images.some((i) => i.article_id === a.id)) || top[0] || list[0];
   };
   const oracleMostRead = (win) => {
     const h = { "24h": 24, "7d": 168, "30d": 720 }[win];
@@ -368,6 +368,53 @@ section("GET /api/home");
     check(`mostRead ${win}: top 5 by views = old client rule`, sameList(r.json.mostRead.map((c) => c.id), want), [r.json.mostRead.map((c) => c.id), want]);
   }
   settingsRow.most_read_window = "7d";
+  {
+    // The approved accounts (Admin -> Homepage): set, kept private, applied.
+    const auth = { authorization: `Bearer ${DEMO.token}` };
+    const save = (names, headers = auth) => api.request("PUT", "/api/homepage/settings", { headers, body: { frontPageUsernames: names } });
+    const theirs = new Set(db.channels.filter((c) => c.user_id === DEMO.userId).map((c) => c.id));
+    const isTheirs = (card) => theirs.has(card?.channel?.id);
+    const before = (await api.request("GET", "/api/home")).json;
+    check("front page, no approved accounts: everyone's stories", before.mostRead.some((c) => !isTheirs(c)) && before.channels.some((c) => !theirs.has(c.id)));
+
+    const anon = await save([DEMO.username], {});
+    const reader = await save([DEMO.username]);
+    check("approved accounts: only an admin can save them", anon.status === 403 && reader.status === 403 && settingsRow.front_page_user_ids.length === 0, [anon.status, reader.status]);
+    db.admin_users.push({ user_id: DEMO.uid });
+    const typo = await save([DEMO.username, "nobody-here"]);
+    check("approved accounts: an unknown username is named, nothing is saved", typo.status === 400 && /nobody-here/.test(typo.json.error) && settingsRow.front_page_user_ids.length === 0, typo.json);
+    const saved = await save([` ${DEMO.username} `, DEMO.username]);
+    check("approved accounts: stored as ids, sent back as usernames", saved.status === 200 && sameList(saved.json.frontPageUsernames, [DEMO.username]) && sameList(settingsRow.front_page_user_ids, [DEMO.userId]), saved.json);
+    const pub = await api.request("GET", "/api/homepage/settings");
+    const adm = await api.request("GET", "/api/homepage/settings", { headers: auth });
+    check("approved accounts: shown to admins only", !/frontPage/.test(pub.text) && sameList(adm.json.frontPageUsernames, [DEMO.username]), pub.json);
+
+    const home = await api.request("GET", "/api/home");
+    check("approved accounts: the lead, Most read and Discover are only theirs", isTheirs(home.json.hero) && home.json.mostRead.length > 0 && home.json.mostRead.every(isTheirs) && home.json.channels.length > 0 && home.json.channels.every((c) => theirs.has(c.id)), home.json.mostRead.map((c) => c.channel));
+    check("approved accounts: not in the public home data", !/frontPage/.test(home.text));
+    const front = await walk(api, "/api/feed?front=1&limit=50");
+    const wantFront = list.filter((a) => theirs.has(a.channel_id)).map((a) => a.id);
+    check("approved accounts: the front feed has all their stories, once, in order", wantFront.length > 0 && sameList(front.ids, wantFront), firstDiff(front.ids, wantFront));
+    const outside = list.find((a) => !theirs.has(a.channel_id));
+    const own = (await api.request("GET", `/api/feed?channel=${outside.channel_id}`)).json;
+    const all = (await api.request("GET", "/api/feed")).json;
+    check("approved accounts: other channels and the full feed are unaffected", own.total > 0 && all.total === list.length, [own.total, all.total]);
+    Object.assign(settingsRow, { hero_mode: "manual_sponsored", featured_article_id: outside.id });
+    const paid = (await api.request("GET", "/api/home")).json;
+    check("approved accounts: a sponsored lead can come from anyone", paid.hero.id === outside.id && paid.heroSponsored === true);
+    Object.assign(settingsRow, { hero_mode: "recency_most_read", featured_article_id: null });
+    const cleared = await save([]);
+    check("approved accounts: an empty list means everyone again", cleared.status === 200 && (await api.request("GET", "/api/home")).json.hero.id === before.hero.id);
+    db.admin_users.length = 0;
+
+    // Before the column exists (or a list is saved): the built-in reviewed accounts.
+    const ownerOf = new Map(db.channels.map((c) => [c.id, c.user_id]));
+    delete settingsRow.front_page_user_ids;
+    const builtIn = await walk(api, "/api/feed?front=1&limit=50");
+    const reviewed = list.filter((a) => REVIEWED_USER_IDS.includes(ownerOf.get(a.channel_id))).map((a) => a.id);
+    check("no saved list: the front feed is the built-in reviewed accounts", reviewed.length > 0 && reviewed.length < list.length && sameList(builtIn.ids, reviewed), firstDiff(builtIn.ids, reviewed));
+    settingsRow.front_page_user_ids = [];
+  }
   const r = await api.request("GET", "/api/home");
   check("settings mapped", r.json.settings.heroMode === "recency_most_read" && r.json.settings.mostReadWindow === "7d", r.json.settings);
   check("total = published", r.json.total === facts.published, r.json.total);

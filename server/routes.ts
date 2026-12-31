@@ -1764,7 +1764,7 @@ export async function registerRoutes(app: Express): Promise<void> {
   const SITE_BASE = "https://www.newsplatform.org"; // canonical host (apex 308s here)
   // Last content change to the static marketing pages (see
   // client/src/content/marketing.ts LAST_UPDATED_ISO).
-  const PAGES_LASTMOD = "2026-10-21";
+  const PAGES_LASTMOD = "2026-12-31";
   const xmlEscape = (s: any): string =>
     String(s || "")
       .replace(/&/g, "&amp;")

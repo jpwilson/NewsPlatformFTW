@@ -52,7 +52,9 @@ export interface FeedChannel {
 }
 export declare function channelStats(sb: any, opts?: { maxAgeMs?: number }): Promise<Map<number, { subscribers: number; articles: number }>>;
 export declare function channelList(sb: any, opts?: { description?: boolean }): Promise<FeedChannel[]>;
-export declare function pickHeroId(sb: any, settings: any): Promise<{ id: number | null; pinned: boolean }>;
+export declare const REVIEWED_USER_IDS: number[];
+export declare function frontChannelIds(sb: any, settings: any): Promise<number[] | null>;
+export declare function pickHeroId(sb: any, settings: any, front?: number[] | null): Promise<{ id: number | null; pinned: boolean }>;
 export declare function homeData(sb: any, deps: { getHomepageSettings: () => Promise<any>; now?: number }): Promise<{
   settings: any;
   hero: FeedCard | null;
