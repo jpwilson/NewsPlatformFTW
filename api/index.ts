@@ -5894,7 +5894,8 @@ app.get("/latest", async (req, res) => {
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
-    if (error) throw error;
+    // PGRST103: the page starts past the last story, which is a page that does not exist.
+    if (error && error.code !== "PGRST103") throw error;
     const path = page > 1 ? `/latest?page=${page}` : "/latest";
     if (page > 1 && (!articles || articles.length === 0)) {
       await logBotHit(req, bot, { path, article_id: null, status: 404 });

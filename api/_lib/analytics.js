@@ -247,7 +247,8 @@ export function buildEventRow(req, fields = {}) {
   return {
     kind,
     path,
-    article_id: posId(pick("articleId")),
+    // A crawler hit names its article in `fields` (logBotHit); a page view in its body.
+    article_id: posId(fields.article_id ?? pick("articleId")),
     channel_id: posId(pick("channelId")),
     visitor: visitorHash(req),
     user_id: posId(fields.userId),

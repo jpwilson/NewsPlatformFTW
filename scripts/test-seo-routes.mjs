@@ -366,6 +366,16 @@ section("the homepage for crawlers (/)");
   stub.reset({ ...seed(), articles: [] });
   check("no stories → exactly the static page", isStatic(await home()));
 
+  // The front page's approved accounts (api/_lib/feed.js) apply here too.
+  const outside = { ...data, users: [...data.users, { id: 99, supabase_uid: "uid-99", username: "promo" }], channels: [...data.channels, { id: 30, user_id: 99, name: "Promo", slug: "promo", description: "" }], articles: [...data.articles, article(7000, { channel_id: 30, title: "Buy now", published_at: hoursAgo(0), created_at: hoursAgo(0) })] };
+  const lists = async (settings) => {
+    stub.reset({ ...outside, homepage_settings: settings });
+    const b = (await home()).body;
+    return { promo: b.includes("Buy now"), ours: b.includes("/articles/2/") };
+  };
+  const [none, everyone, onlyPromo] = [await lists([]), await lists([{ id: 1, front_page_user_ids: [] }]), await lists([{ id: 1, front_page_user_ids: [99] }])];
+  check("only approved accounts' stories: the built-in list, everyone when it is empty, else the saved list", !none.promo && none.ours && everyone.promo && everyone.ours && onlyPromo.promo && !onlyPromo.ours, { none, everyone, onlyPromo });
+
   // The static file fails later: the copy this instance read is used.
   stub.reset(data);
   cdn.reply = () => new Response("<html>Vercel login</html>", { status: 200 });

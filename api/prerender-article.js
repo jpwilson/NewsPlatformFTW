@@ -27,6 +27,7 @@ import {
   withLatestStories,
   withTimeout,
 } from './_lib/crawler-pages.js';
+import { frontChannelIds, REVIEWED_USER_IDS } from './_lib/feed.js';
 import { loadTopicIndex } from './_lib/topics.js';
 import { topicSlug } from '../shared/topics.js';
 import { isSafeUrl } from '../shared/article-html-policy.js';
@@ -156,6 +157,14 @@ async function readHomeFile(req) {
   return html;
 }
 
+/** The newest stories of the channels the front page lists, as people see it (feed.js). */
+async function frontPageStories() {
+  const { data, error } = await supabase.from('homepage_settings').select('*').eq('id', 1).maybeSingle();
+  if (error) throw error;
+  const channelIds = await frontChannelIds(supabase, { frontPageUserIds: data?.front_page_user_ids ?? REVIEWED_USER_IDS });
+  return latestStories(supabase, { channelIds });
+}
+
 /**
  * The homepage for crawlers: the static page people get, plus the latest
  * stories as links. The stories are an extra: if they fail or are slow, the
@@ -173,7 +182,7 @@ async function homePage(req, res, { bot }) {
         return lastHome;
       }),
     withTimeout(
-      latestStories(supabase).catch((err) => console.error('Prerender: homepage stories failed:', err)),
+      frontPageStories().catch((err) => console.error('Prerender: homepage stories failed:', err)),
       HOME_STORIES_MS
     ),
   ]);

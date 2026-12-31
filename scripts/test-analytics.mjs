@@ -286,8 +286,8 @@ section("recordPageEvent: stored row and timing");
   check("fields from the body: referrer host, utm, path", row.referrer_host === "perplexity.ai" && row.utm_source === "newsletter" && row.utm_medium === "email" && row.utm_campaign === "script" && row.path === "/articles/100/bridge", row);
   check("country, device, browser", row.country === "DE" && row.device === "mobile" && row.browser === "Safari", row);
   check("article and user ids", row.article_id === 100 && row.user_id === 2 && row.kind === "view");
-  const botRow = A.buildEventRow({ headers: { "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)" }, body: {} }, { kind: "view", path: "/articles/1/x", status: 200 });
-  check("crawler hits: kind bot with name and status", botRow.kind === "bot" && botRow.bot === "GPTBot (OpenAI)" && botRow.status === 200 && botRow.device === "bot", botRow);
+  const botRow = A.buildEventRow({ headers: { "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)" }, body: {} }, { kind: "view", path: "/articles/1/x", article_id: 1, status: 200 });
+  check("crawler hits: kind bot with name, article and status", botRow.kind === "bot" && botRow.article_id === 1 && botRow.bot === "GPTBot (OpenAI)" && botRow.status === 200 && botRow.device === "bot", botRow);
   check("own-site referrer is dropped", A.referrerHost("https://www.newsplatform.org/channels/1") === null);
   check("bad referrer is dropped", A.referrerHost("javascript:alert(1)") === null && A.referrerHost("") === null);
 
