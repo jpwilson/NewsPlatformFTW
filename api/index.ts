@@ -502,6 +502,14 @@ installJsonImageRewrite(app);
 // Analytics routes (GET /api/v1/admin/analytics, POST /api/t); see the module.
 registerAnalyticsRoutes(app, { supabase, getSupabaseUid, isAdminUser });
 
+// The public JSON robots.txt lets crawlers load, so that they can render the
+// pages: never a search result itself. JSON only; the HTML pages at
+// /channels/:id and /topics/:slug do not pass through these paths.
+app.use(["/api/feed", "/api/home", "/api/topics", "/api/channels"], (req, res, next) => {
+  res.setHeader("X-Robots-Tag", "noindex");
+  next();
+});
+
 // Feed, home, topics (round 2; contract in docs/feed-api.md). Public routes
 // there never read Authorization, so their responses are shared by the CDN.
 registerFeedRoutes(app, { supabase, authenticateUser, getHomepageSettings });

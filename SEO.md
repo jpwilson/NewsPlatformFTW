@@ -183,6 +183,11 @@ Crawler hits on article, channel and `/latest` pages are logged through
 | `/news-sitemap.xml` | Google News: published articles from the last 48 hours (at most 1,000), with `news:publication` (NewsPlatform, `en`), `news:publication_date`, `news:title` and the cover as `image:image`. Empty (but valid) when nothing was published in 48 hours. |
 | `/rss.xml`, `/channels/<id>/rss.xml` | The latest 50 articles: `description` is the excerpt (standfirst or first paragraph), `content:encoded` the full body through the server sanitiser with absolute `/media/` photo URLs, `enclosure` the cover, plus `atom:link rel="self"`. |
 
+`robots.txt` also allows, in every group, the public JSON the pages load
+(`/api/feed`, `/api/home`, `/api/topics`, `/api/channels`): Google renders the
+app, and without it saw "Stories could not be loaded". `api/index.ts` sends
+`X-Robots-Tag: noindex` on those routes, so the JSON is never a search result.
+
 `robots.txt` lists both sitemaps and, in every group, `Allow: /api/ai/`
 directly before `Disallow: /api/`, so the public AI endpoint advertised in
 `llms.txt` and `docs/newsplatform-mcp.json` is crawlable while the rest of the

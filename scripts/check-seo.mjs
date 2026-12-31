@@ -172,6 +172,11 @@ checkFile("robots.txt", [
   ["no Sitemap: line for the news sitemap", (b) => b.includes(`Sitemap: ${SITE}/news-sitemap.xml`)],
   ["a group does not disallow /search (search results are never indexed)", (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) => g.includes("Disallow: /search"))],
   [
+    "a group does not allow the public JSON the pages load (without it Google renders an empty page)",
+    (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) =>
+      ["/api/feed", "/api/home", "/api/topics", "/api/channels"].every((p) => g.includes(`Allow: ${p}`))),
+  ],
+  [
     "a group lacks `Allow: /api/ai/` directly before `Disallow: /api/` (the AI endpoint must stay reachable)",
     (b) => robotsGroups(b).length > 0 && robotsGroups(b).every((g) => {
       const allow = g.indexOf("Allow: /api/ai/");

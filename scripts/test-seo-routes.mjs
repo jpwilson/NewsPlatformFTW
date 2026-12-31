@@ -177,6 +177,19 @@ section("GET /news-sitemap.xml");
   check("filters published=eq.true", stub.log.some((l) => l.table === "articles" && /published=eq\.true/.test(l.query) && /published_at=gte\./.test(l.query)));
 }
 
+section("X-Robots-Tag on the public JSON (robots.txt lets crawlers load it)");
+{
+  stub.reset(seed());
+  for (const path of ["/api/feed?limit=2", "/api/feed/channels", "/api/home", "/api/topics", "/api/topics/technology", "/api/channels", "/api/channels/10"]) {
+    const r = await api.request("GET", path);
+    check(`${path}: noindex`, r.status === 200 && r.headers.get("x-robots-tag") === "noindex", [r.status, r.headers.get("x-robots-tag")]);
+  }
+  const latest = await api.request("GET", "/latest");
+  const channel = await prerenderGet("/channels/10", GOOGLEBOT);
+  const topic = await prerenderGet("/topics/technology", GOOGLEBOT);
+  check("the HTML pages stay indexable", !latest.headers.get("x-robots-tag") && [channel, topic].every((p) => p.statusCode === 200 && !p.headers["x-robots-tag"]));
+}
+
 /* ------------------------------------------------------------- /latest */
 
 section("GET /latest");
