@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Channel } from "@shared/schema";
-import { useEffect, useState, useMemo } from "react";
+import { lazy, Suspense, useEffect, useState, useMemo } from "react";
 import { useSelectedChannel } from "@/hooks/use-selected-channel";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ImageToggle } from "@/components/image-toggle";
@@ -38,8 +38,14 @@ import {
 } from "@/components/ui/collapsible";
 import { createSlugUrl } from "@/lib/slug-utils";
 import { useMyChannels } from "@/hooks/use-my-channels";
+import { planHasApi, usePlan } from "@/hooks/use-plan";
 import { useFeedChannels } from "@/lib/feed";
 import { SearchField, SearchIconButton } from "@/components/search/search-launcher";
+
+// Signed-in people only. If it does not load, the page carries on without it.
+const PlanNotice = lazy(() =>
+  import("@/components/plan-notice").catch(() => ({ default: () => null }))
+);
 
 export function NavigationBar({
   hideAuthButtons = false,
@@ -50,6 +56,8 @@ export function NavigationBar({
 }) {
   const { user, logoutMutation } = useAuth();
   const { isAdmin, hasApiAccess } = useAdminAuth();
+  const { data: plan } = usePlan();
+  const showApiKeys = (hasApiAccess || planHasApi(plan)) && !isAdmin;
   const [location, setLocation] = useLocation();
   const { selectedChannelId: contextChannelId, setSelectedChannelId } =
     useSelectedChannel();
@@ -162,6 +170,7 @@ export function NavigationBar({
   };
 
   return (
+    <>
     <header className="sticky top-0 z-50 glass-nav">
       <div className="container mx-auto px-4 h-16 flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -208,7 +217,7 @@ export function NavigationBar({
                 )}
 
                 {/* API Keys link - for users with API access who aren't admins */}
-                {user && hasApiAccess && !isAdmin && (
+                {user && showApiKeys && (
                   <div className="pb-4">
                     <Link
                       href="/api-keys"
@@ -420,7 +429,7 @@ export function NavigationBar({
                             <Link href="/admin">Admin</Link>
                           </DropdownMenuItem>
                         )}
-                        {hasApiAccess && !isAdmin && (
+                        {showApiKeys && (
                           <DropdownMenuItem asChild>
                             <Link href="/api-keys">API Keys</Link>
                           </DropdownMenuItem>
@@ -456,5 +465,12 @@ export function NavigationBar({
         </div>
       </div>
     </header>
+    {/* Below the bar, in the page's flow: it scrolls away and covers nothing. */}
+    {user && plan && !isAuthPage && (
+      <Suspense fallback={null}>
+        <PlanNotice plan={plan} userId={user.id} />
+      </Suspense>
+    )}
+    </>
   );
 }

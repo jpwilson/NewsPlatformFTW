@@ -15,6 +15,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { ToastAction } from "@/components/ui/toast";
+import { useArticle } from "@/components/article/use-article";
+import { invalidatePlan, isPlanRefusal, publishBlock, usePlan } from "@/hooks/use-plan";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -31,6 +34,14 @@ export function OwnerToolbar({
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+
+  // Could this story be published again after moving it to drafts? (It then no longer counts itself.)
+  const { data: plan } = usePlan();
+  const { data: article } = useArticle(articleId);
+  const noWayBack = isDraft
+    ? null
+    : publishBlock(plan, article?.channel_id ?? article?.channelId, (plan?.usage.articles ?? 0) - 1);
 
   const togglePublish = useMutation({
     mutationFn: async () => {
@@ -40,13 +51,26 @@ export function OwnerToolbar({
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: [`/api/articles/${articleId}`] });
       invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
+      invalidatePlan();
       toast({
         title: `Article ${data.published ? "published" : "moved to drafts"}`,
         description: `The article has been ${data.published ? "published" : "moved to your drafts"}.`,
       });
     },
-    onError: () =>
-      toast({ title: "Error", description: "Failed to change article status.", variant: "destructive" }),
+    onError: (error: Error) => {
+      const refused = isPlanRefusal(error);
+      if (refused) invalidatePlan();
+      toast({
+        title: refused ? "Still a draft" : "Error",
+        description: error.message || "Failed to change article status.",
+        variant: refused ? "default" : "destructive",
+        action: refused ? (
+          <ToastAction altText="See plans and prices" onClick={() => setLocation("/pricing")}>
+            See plans
+          </ToastAction>
+        ) : undefined,
+      });
+    },
   });
 
   const remove = useMutation({
@@ -57,6 +81,7 @@ export function OwnerToolbar({
     },
     onSuccess: () => {
       invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
+      invalidatePlan();
       setLocation("/");
       toast({ title: "Article deleted", description: "The article has been deleted." });
     },
@@ -82,7 +107,7 @@ export function OwnerToolbar({
       <Button
         variant={isDraft ? "default" : "outline"}
         size="sm"
-        onClick={() => togglePublish.mutate()}
+        onClick={() => (noWayBack ? setConfirmUnpublish(true) : togglePublish.mutate())}
         disabled={togglePublish.isPending}
       >
         {togglePublish.isPending ? (
@@ -94,6 +119,22 @@ export function OwnerToolbar({
         )}
         {isDraft ? "Publish" : "Move to Drafts"}
       </Button>
+      <AlertDialog open={confirmUnpublish} onOpenChange={setConfirmUnpublish}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>You could not publish this again right away</AlertDialogTitle>
+            <AlertDialogDescription>
+              {noWayBack === "plan_article_limit"
+                ? `Your plan lets you have ${plan?.limits.articles} articles published at one time, and you have ${plan?.usage.articles}. If you move this one to drafts, you can publish it again only when you have fewer than ${plan?.limits.articles} published, or on a bigger plan.`
+                : "Your plan lets you publish on one channel, and this story is on another. If you move it to drafts, you can publish it again only when this is your channel for new articles, or on a bigger plan."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it published</AlertDialogCancel>
+            <AlertDialogAction onClick={() => togglePublish.mutate()}>Move to Drafts</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogTrigger asChild>
           <Button variant="outline" size="sm">

@@ -32,6 +32,10 @@ async function getAccessToken(): Promise<string | null> {
   }
 }
 
+/** What apiRequest throws. `code` is the machine-readable reason, when the API gave one (e.g. PlanErrorCode). */
+export type ApiError = Error & { code?: string };
+export const errorCode = (error: unknown) => (error as ApiError | null)?.code;
+
 export async function apiRequest(method: string, path: string, body?: object) {
   try {
     console.log(`[apiRequest] Making ${method} request to ${path}`);
@@ -106,10 +110,12 @@ export async function apiRequest(method: string, path: string, body?: object) {
         console.error(`[apiRequest] Error response from ${path} (not JSON):`, errorText);
       }
       
-      throw new Error(
+      const failure: ApiError = new Error(
         errorJson?.error || errorJson?.message || 
         `Request failed with status ${response.status}: ${response.statusText}`
       );
+      if (typeof errorJson?.code === "string") failure.code = errorJson.code;
+      throw failure;
     }
     
     return response;

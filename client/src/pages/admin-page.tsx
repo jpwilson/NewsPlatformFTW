@@ -7,6 +7,8 @@ import { ExternalLink, X } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/queryClient";
+import { planDate } from "@/hooks/use-plan";
+import { PLANS, type PlanId } from "@shared/plans";
 
 export function ApiKeySection() {
   const [keys, setKeys] = React.useState<any[]>([]);
@@ -462,6 +464,196 @@ function HomepageSettingsSection() {
   );
 }
 
+interface PlanRow {
+  userId: number;
+  username: string;
+  plan: PlanId;
+  source: string;
+  endsAt: string | null;
+  trialStartedAt: string | null;
+  note: string | null;
+}
+
+/** A plan or trial that ends within this many days is marked. */
+const ENDING_SOON_DAYS = 14;
+
+/** Ending soonest first, then those with no end, then those that have ended. */
+function planGroup(row: PlanRow) {
+  if (!row.endsAt) return 1;
+  return Date.parse(row.endsAt) > Date.now() ? 0 : 2;
+}
+const byEnd = (a: PlanRow, b: PlanRow) =>
+  planGroup(a) - planGroup(b) || (a.endsAt ?? "").localeCompare(b.endsAt ?? "") || a.username.localeCompare(b.username);
+
+function PlansSection() {
+  const empty = { username: "", plan: "pro" as PlanId, endsOn: "", note: "" };
+  const [rows, setRows] = React.useState<PlanRow[] | null>(null);
+  const [form, setForm] = React.useState(empty);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [success, setSuccess] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    load();
+  }, []);
+
+  async function load() {
+    try {
+      const res = await apiRequest("GET", "/api/v1/admin/plans");
+      setRows((await res.json()).plans ?? []);
+    } catch (e: any) {
+      setError(e.message || "Failed to load plans");
+    }
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await apiRequest("PUT", "/api/v1/admin/plans", {
+        username: form.username.trim(),
+        plan: form.plan,
+        // To the end of that day in US Central time, where the limits start.
+        endsAt: form.plan !== "free" && form.endsOn ? new Date(`${form.endsOn}T23:59:00-05:00`).toISOString() : null,
+        note: form.note.trim(),
+      });
+      const { plan: row } = (await res.json()) as { plan: PlanRow };
+      setSuccess(
+        `${row.username} is on ${PLANS[row.plan].name}${row.endsAt ? ` until ${planDate(row.endsAt)}` : ", with no end date"}`
+      );
+      setForm(empty);
+      load();
+    } catch (e: any) {
+      setError(e.message || "Failed to set the plan");
+    }
+    setSaving(false);
+  }
+
+  const inputClass = "mt-1 w-full px-3 py-2 border rounded-md bg-background text-sm";
+  const soon = Date.now() + ENDING_SOON_DAYS * 24 * 3600 * 1000;
+
+  return (
+    <div className="space-y-8">
+      <form onSubmit={save} className="grid gap-3 sm:grid-cols-2 max-w-2xl">
+        <label className="text-sm font-medium">
+          Username
+          <input
+            required
+            className={inputClass}
+            value={form.username}
+            onChange={(e) => setForm({ ...form, username: e.target.value })}
+          />
+        </label>
+        <label className="text-sm font-medium">
+          Plan
+          <select
+            className={inputClass}
+            value={form.plan}
+            onChange={(e) => setForm({ ...form, plan: e.target.value as PlanId })}
+          >
+            {Object.entries(PLANS).map(([id, plan]) => (
+              <option key={id} value={id}>
+                {plan.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium">
+          Last day (empty for no end)
+          <input
+            type="date"
+            className={inputClass}
+            value={form.plan === "free" ? "" : form.endsOn}
+            disabled={form.plan === "free"}
+            onChange={(e) => setForm({ ...form, endsOn: e.target.value })}
+          />
+        </label>
+        <label className="text-sm font-medium">
+          Note (only admins see it)
+          <input
+            className={inputClass}
+            value={form.note}
+            onChange={(e) => setForm({ ...form, note: e.target.value })}
+            placeholder="e.g. paid by invoice"
+          />
+        </label>
+        <div className="sm:col-span-2">
+          <Button type="submit" size="sm" disabled={saving || !form.username.trim()}>
+            {saving ? "Setting..." : "Set plan"}
+          </Button>
+          {error && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          {success && <p role="status" className="mt-2 text-sm text-green-600 dark:text-green-400">{success}</p>}
+        </div>
+      </form>
+
+      {!rows ? (
+        !error && <p className="text-sm text-muted-foreground">Loading plans…</p>
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nobody has a plan or a trial yet.</p>
+      ) : (
+        <div className="relative overflow-x-auto border rounded-md">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr className="border-b">
+                {["Username", "Plan", "Ends", "Note"].map((h) => (
+                  <th key={h} scope="col" className="p-3 font-medium">{h}</th>
+                ))}
+                <th scope="col" className="p-3"><span className="sr-only">Change</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {[...rows].sort(byEnd).map((r) => (
+                <tr key={r.userId}>
+                  <td className="p-3 font-medium">{r.username}</td>
+                  <td className="p-3 whitespace-nowrap">
+                    {PLANS[r.plan]?.name ?? r.plan}
+                    {r.source === "trial" && " trial"}
+                  </td>
+                  <td className="p-3 whitespace-nowrap">
+                    {r.endsAt ? planDate(r.endsAt) : "No end"}
+                    {r.endsAt && Date.parse(r.endsAt) <= soon && (
+                      <span
+                        className={
+                          planGroup(r) === 2
+                            ? "ml-2 rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground"
+                            : "ml-2 rounded px-1.5 py-0.5 text-xs bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+                        }
+                      >
+                        {planGroup(r) === 2 ? "Ended" : "Ending soon"}
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-3 min-w-40 text-muted-foreground">{r.note}</td>
+                  <td className="p-3 text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Change the plan of ${r.username}`}
+                      onClick={() => {
+                        setSuccess(null);
+                        setForm({
+                          username: r.username,
+                          plan: r.plan,
+                          endsOn: r.endsAt ? new Date(r.endsAt).toLocaleDateString("en-CA", { timeZone: "America/Chicago" }) : "",
+                          note: r.note ?? "",
+                        });
+                      }}
+                    >
+                      Change
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   return (
     <>
@@ -485,6 +677,7 @@ export default function AdminPage() {
             <TabsTrigger value="channels">Manage Channels</TabsTrigger>
             <TabsTrigger value="api">API</TabsTrigger>
             <TabsTrigger value="homepage">Homepage</TabsTrigger>
+            <TabsTrigger value="plans">Plans</TabsTrigger>
           </TabsList>
 
           <TabsContent value="analytics">
@@ -536,6 +729,16 @@ export default function AdminPage() {
                 </p>
                 <ApiAccessManager />
               </div>
+            </section>
+          </TabsContent>
+
+          <TabsContent value="plans">
+            <section>
+              <h2 className="text-2xl font-semibold mb-4">Plans</h2>
+              <p className="text-muted-foreground mb-4">
+                Set someone's plan, and see plans and trials, ending soonest first
+              </p>
+              <PlansSection />
             </section>
           </TabsContent>
 

@@ -10,7 +10,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { NavigationBar } from "@/components/navigation-bar";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -18,6 +18,8 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMyChannels, invalidateMyChannels } from "@/hooks/use-my-channels";
+import { channelLimit, count, invalidatePlan, limitsAnnounced, planDate, usePlan } from "@/hooks/use-plan";
+import { PLANS } from "@shared/plans";
 import { useEffect } from "react";
 
 export default function CreateChannel() {
@@ -36,8 +38,12 @@ export default function CreateChannel() {
     }
   }, [user, refetchUserChannels]);
 
-  const remainingChannels = userChannels ? 10 - userChannels.length : 10;
-  const isAtLimit = remainingChannels <= 0;
+  // null = no limit, undefined = not known yet or not available: then the server decides.
+  const { data: plan } = usePlan();
+  const limit = channelLimit(plan);
+  const owned = userChannels?.length ?? 0;
+  const isAtLimit = typeof limit === "number" && owned >= limit;
+  const planName = plan ? PLANS[plan.plan].name : "";
 
   const form = useForm<InsertChannel>({
     defaultValues: {
@@ -75,6 +81,7 @@ export default function CreateChannel() {
     },
     onError: (error: Error) => {
       console.error("Creation failed:", error);
+      invalidatePlan();
       toast({
         title: "Error",
         description: error.message,
@@ -113,18 +120,28 @@ export default function CreateChannel() {
       <div className="container mx-auto p-4 lg:p-8 max-w-2xl">
         <h1 className="text-4xl font-bold mb-8">Create Channel</h1>
 
-        <div className="text-center text-muted-foreground">
-          {isAtLimit ? (
-            <p className="text-red-500">
-              You have reached the maximum limit of 10 channels.
-            </p>
-          ) : (
-            <p>
-              You can create {remainingChannels} more{" "}
-              {remainingChannels === 1 ? "channel" : "channels"} (limit: 10).
-            </p>
-          )}
-        </div>
+        {typeof limit === "number" && (
+          <div className="mb-6 text-muted-foreground">
+            {isAtLimit ? (
+              <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+                {plan?.limitsActive
+                  ? `The ${planName} plan includes ${count(limit, "channel")}, and you have ${owned}.`
+                  : `An account can have ${count(limit, "channel")}, and you have ${owned}.`}{" "}
+                <Link href="/pricing" className="font-medium underline underline-offset-4">
+                  See plans and prices
+                </Link>
+              </p>
+            ) : (
+              <p>
+                You can create {count(limit - owned, "more channel")} (limit: {limit}).
+                {plan &&
+                  limitsAnnounced(plan) &&
+                  PLANS[plan.plan].channels < limit &&
+                  ` From ${planDate(plan.limitsStartAt!)}, the ${planName} plan includes ${count(PLANS[plan.plan].channels, "channel")}. Any others you have stay online.`}
+              </p>
+            )}
+          </div>
+        )}
 
         <Form {...form}>
           <form
