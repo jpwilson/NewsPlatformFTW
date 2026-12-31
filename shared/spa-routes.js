@@ -13,7 +13,7 @@
  *
  * Patterns use the `:param` / `:param?` syntax that both Vercel rewrites and
  * Express 4 understand. Order is irrelevant — these all resolve to app.html.
- * The marketing routes and /advertise, /terms, /privacy and /api are NOT here:
+ * The marketing routes and /advertise, /terms, /privacy and /api-docs are NOT here:
  * they are prerendered static HTML (see client/src/content/marketing.ts,
  * client/src/content/app-pages.ts and scripts/prerender.ts).
  */

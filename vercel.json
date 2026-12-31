@@ -98,11 +98,14 @@
       ]
     }
   ],
-  "rewrites": [
+  "redirects": [
     {
       "source": "/api",
-      "destination": "/api-docs/index.html"
-    },
+      "destination": "/api-docs",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
     {
       "source": "/api/debug",
       "destination": "/api/debug.ts"
@@ -339,6 +342,10 @@
     {
       "source": "/privacy",
       "destination": "/privacy/index.html"
+    },
+    {
+      "source": "/api-docs",
+      "destination": "/api-docs/index.html"
     },
     {
       "source": "/terms",

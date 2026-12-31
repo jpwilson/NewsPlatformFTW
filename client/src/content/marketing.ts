@@ -103,7 +103,7 @@ const home: MarketingPage = {
             "<strong>Follow channels.</strong> Subscribe to a channel to keep track of a writer and to grow their public subscriber count.",
             "<strong>Publish your own articles.</strong> Create a free account, create a channel, and write with a rich-text editor that supports headings, lists, links, tables, images with captions, charts and location tags.",
             "<strong>Subscribe by RSS.</strong> The whole site has a feed at <a href=\"/rss.xml\">/rss.xml</a>, and every channel has its own feed at <code>/channels/&lt;id&gt;/rss.xml</code>.",
-            "<strong>Use the Content API.</strong> A public read-only endpoint returns recent articles as JSON; an authenticated write API lets you publish into channels you own. See the <a href=\"/api\">Content API docs</a>.",
+            "<strong>Use the Content API.</strong> A public read-only endpoint returns recent articles as JSON; an authenticated write API lets you publish into channels you own. See the <a href=\"/api-docs\">Content API docs</a>.",
           ],
         },
       ],
@@ -153,7 +153,7 @@ const home: MarketingPage = {
             '<a href="/faq">FAQ</a> — the questions people ask most often.',
             '<a href="/compare">Comparisons</a> — how NewsPlatform differs from <a href="/compare/substack">Substack</a>, <a href="/compare/medium">Medium</a> and <a href="/compare/ghost">Ghost</a>.',
             '<a href="/alternatives">Best platforms for independent journalists</a> — an honest round-up, including when another platform is the better answer.',
-            '<a href="/channels">Channel directory</a> and the <a href="/api">Content API</a>.',
+            '<a href="/channels">Channel directory</a> and the <a href="/api-docs">Content API</a>.',
           ],
         },
       ],
@@ -220,7 +220,7 @@ const about: MarketingPage = {
         { t: "h3", text: "Small newsrooms and organisations" },
         {
           t: "p",
-          text: 'A channel can represent an organisation rather than a person, with its own logo, description and subscriber list. Organisations publishing at volume can use the authenticated write endpoints in the <a href="/api">Content API</a> instead of the web editor.',
+          text: 'A channel can represent an organisation rather than a person, with its own logo, description and subscriber list. Organisations publishing at volume can use the authenticated write endpoints in the <a href="/api-docs">Content API</a> instead of the web editor.',
         },
       ],
     },
@@ -397,7 +397,7 @@ const howItWorks: MarketingPage = {
       blocks: [
         {
           t: "p",
-          text: 'Developers and organisations can read recent articles from a public, key-free JSON endpoint, and publish into channels they own using an API key. Keys are generated from your profile, shown once, stored as SHA-256 hashes and revocable at any time. Full reference: <a href="/api">Content API documentation</a>.',
+          text: 'Developers and organisations can read recent articles from a public, key-free JSON endpoint, and publish into channels they own using an API key. Keys are generated from your profile, shown once, stored as SHA-256 hashes and revocable at any time. Full reference: <a href="/api-docs">Content API documentation</a>.',
         },
       ],
     },
@@ -426,7 +426,7 @@ const forWriters: MarketingPage = {
             "<strong>Clean, permanent URLs.</strong> Every article lives at <code>/articles/&lt;id&gt;/&lt;slug&gt;</code> and keeps working after edits.",
             "<strong>A reviewed homepage.</strong> The homepage lists stories from channels we have reviewed, newest first, with no personalised recommender. Promotional posts are left off.",
             "<strong>Distribution plumbing.</strong> Site-wide and per-channel RSS, an XML sitemap, and prerendered article HTML with <code>NewsArticle</code> structured data so search engines and AI assistants can read your work without running JavaScript.",
-            "<strong>An API.</strong> Publish programmatically with an API key if you already have a CMS or a pipeline — see the <a href=\"/api\">Content API docs</a>.",
+            "<strong>An API.</strong> Publish programmatically with an API key if you already have a CMS or a pipeline — see the <a href=\"/api-docs\">Content API docs</a>.",
             "<strong>Full control.</strong> Edit, unpublish or delete anything, whenever you want, and manage your subscriber list.",
           ],
         },
@@ -547,7 +547,7 @@ const faq: MarketingPage = {
     },
     {
       q: "Does NewsPlatform have an API?",
-      a: 'Yes. There is a public, key-free read-only endpoint that returns recent published articles as JSON, and an authenticated write API that lets you create articles in channels you own. API keys are generated from your profile, shown once, stored as SHA-256 hashes and can be revoked at any time. See the <a href="/api">Content API documentation</a>.',
+      a: 'Yes. There is a public, key-free read-only endpoint that returns recent published articles as JSON, and an authenticated write API that lets you create articles in channels you own. API keys are generated from your profile, shown once, stored as SHA-256 hashes and can be revoked at any time. See the <a href="/api-docs">Content API documentation</a>.',
     },
     {
       q: "Can AI assistants and search engines read NewsPlatform?",

@@ -827,7 +827,8 @@ export function validateBeacon(body) {
   if (body.kind !== "view" && body.kind !== "read") return { error: 'kind must be "view" or "read"' };
   const path = cleanPath(body.path);
   if (!path) return { error: "path must be a site path starting with /" };
-  if (path.startsWith("/admin") || path.startsWith("/api")) return { error: "path not tracked" };
+  // /api-docs is a public page and counts; /api/* and the signed-in /api-keys do not.
+  if (path.startsWith("/admin") || /^\/api(-keys)?(\/|$)/.test(path)) return { error: "path not tracked" };
   const utm = body.utm && typeof body.utm === "object" && !Array.isArray(body.utm) ? body.utm : {};
   return {
     fields: {

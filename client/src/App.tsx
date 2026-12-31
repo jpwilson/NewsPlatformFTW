@@ -73,7 +73,7 @@ function prerenderedPage(path: string, Page: () => JSX.Element) {
     );
   };
 }
-const ApiDocsRoute = prerenderedPage("/api", ApiDocsPage);
+const ApiDocsRoute = prerenderedPage("/api-docs", ApiDocsPage);
 const PrivacyRoute = prerenderedPage("/privacy", PrivacyPage);
 const TermsRoute = prerenderedPage("/terms", TermsPage);
 const AdvertiseRoute = prerenderedPage("/advertise", AdvertisePage);
@@ -184,7 +184,7 @@ function Router() {
         <Route path="/auth-callback" component={AuthCallback} />
         <Route path="/profile" component={ProfilePage} />
         <Route path="/users/:username" component={ProfilePage} />
-        <Route path="/api" component={ApiDocsRoute} />
+        <Route path="/api-docs" component={ApiDocsRoute} />
         {/* Prerendered marketing pages — content lives in
             client/src/content/marketing.ts and is also emitted as static HTML
             at build time by scripts/prerender.ts. */}

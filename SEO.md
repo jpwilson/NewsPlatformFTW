@@ -54,13 +54,13 @@ esbuild api/index.ts       → dist/index.js   (unchanged)
    `dist/public/<path>/index.html` with per-page `<title>`, meta description,
    absolute canonical, OG/Twitter tags, JSON-LD, and the page's full text
    inside `<div id="root">`.
-4. Renders the app pages `/advertise`, `/terms`, `/privacy` and `/api` the
-   same way, from their own React components
+4. Renders the app pages `/advertise`, `/terms`, `/privacy` and `/api-docs`
+   the same way, from their own React components
    (`scripts/lib/render-app-page.mjs`), so their text has one source. Their
-   titles and descriptions are in `client/src/content/app-pages.ts`. The file
-   for `/api` is `api-docs/index.html`, and its rewrite comes first in
-   `vercel.json`: `/api/:path*` also matches `/api`, which until then
-   answered every direct visit with a 404.
+   titles and descriptions are in `client/src/content/app-pages.ts`. The API
+   docs used to be at `/api`, which answered every direct visit with a 404:
+   Vercel gives `/api` to the serverless function before any rewrite applies.
+   A redirect in `vercel.json` (redirects come first) sends it to `/api-docs`.
 5. Writes `llms.txt`, `llms-full.txt` and `sitemap-pages.xml`.
 
 React boots on top of the prerendered markup and takes over. The head tags in
@@ -97,7 +97,7 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 |---|---|
 | `/` from a bot UA | `api/prerender-article.js` via rewrite: `home.html` plus the latest stories |
 | `/` for people | `home.html` via rewrite |
-| `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api`, … | static prerendered HTML (filesystem) |
+| `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api-docs`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
 | `/articles/<id>/<slug>`, `/channels`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |

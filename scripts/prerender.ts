@@ -50,7 +50,7 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Public pages that stay client-rendered but belong in the sitemap. */
-const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api", "/advertise", "/privacy", "/terms"];
+const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api-docs", "/advertise", "/privacy", "/terms"];
 
 function headTagsFor(page: Pick<MarketingPage, "path" | "title" | "description">, ld: unknown): string {
   const url = `${SITE_URL}${page.path === "/" ? "/" : page.path}`;
@@ -173,7 +173,7 @@ function buildLlmsTxt(): string {
     `- [Topics](${SITE_URL}/topics): every topic with its stories (${SITE_URL}/topics/<topic>, for example ${SITE_URL}/topics/technology), newest first, as plain HTML links.`
   );
   lines.push(
-    `- [Content API documentation](${SITE_URL}/api): public read-only JSON endpoint for recent articles, plus an authenticated write API.`
+    `- [Content API documentation](${SITE_URL}/api-docs): public read-only JSON endpoint for recent articles, plus an authenticated write API.`
   );
   lines.push(`- [Advertise](${SITE_URL}/advertise): sponsorship placements and published rates.`);
   lines.push("");

@@ -1811,7 +1811,7 @@ export async function registerRoutes(app: Express): Promise<void> {
         `<url><loc>${SITE_BASE}/compare/medium</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
         `<url><loc>${SITE_BASE}/compare/ghost</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
         `<url><loc>${SITE_BASE}/alternatives</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
-        `<url><loc>${SITE_BASE}/api</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+        `<url><loc>${SITE_BASE}/api-docs</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
         `<url><loc>${SITE_BASE}/advertise</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
         `<url><loc>${SITE_BASE}/privacy</loc><priority>0.2</priority></url>`,
         `<url><loc>${SITE_BASE}/terms</loc><priority>0.2</priority></url>`,

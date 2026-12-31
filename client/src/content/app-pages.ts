@@ -43,8 +43,9 @@ export const APP_PAGES: AppPage[] = [
     name: "Privacy Policy",
   },
   {
-    // Not api/index.html: /api/* belongs to the serverless functions.
-    path: "/api",
+    // Not /api: Vercel gives that address to the serverless function before any
+    // rewrite applies. vercel.json redirects it here.
+    path: "/api-docs",
     file: "api-docs/index.html",
     title: "Content API documentation — NewsPlatform",
     description:

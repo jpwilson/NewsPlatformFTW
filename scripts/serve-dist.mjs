@@ -36,7 +36,7 @@ const TYPES = {
   ".webmanifest": "application/manifest+json",
 };
 
-/** The static file vercel.json rewrites this page to for people (e.g. /api → /api-docs/index.html). */
+/** The static file vercel.json rewrites this page to for people (/ → /home.html). */
 const VERCEL = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "vercel.json"), "utf8"));
 const staticRewrite = (pathname) =>
   VERCEL.rewrites.find((r) => !r.has && r.source === pathname && r.destination.endsWith(".html"))?.destination;
@@ -59,6 +59,13 @@ http
     // trailingSlash: false — /about/ redirects to /about
     if (pathname.length > 1 && pathname.endsWith("/")) {
       res.writeHead(308, { location: pathname.replace(/\/+$/, "") });
+      res.end();
+      return;
+    }
+
+    const moved = VERCEL.redirects?.find((r) => r.source === pathname);
+    if (moved) {
+      res.writeHead(moved.permanent ? 308 : 307, { location: moved.destination });
       res.end();
       return;
     }

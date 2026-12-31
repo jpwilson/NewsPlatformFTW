@@ -44,12 +44,11 @@ const PAGES = [
   "/advertise",
   "/terms",
   "/privacy",
-  "/api",
+  "/api-docs",
 ];
 
-/** The built file of a page (see APP_PAGES for why /api is not api/index.html). */
-const fileOf = (route) =>
-  route === "/" ? "home.html" : route === "/api" ? "api-docs/index.html" : `${route.replace(/^\//, "")}/index.html`;
+/** The built file of a page. */
+const fileOf = (route) => (route === "/" ? "home.html" : `${route.replace(/^\//, "")}/index.html`);
 
 /** Public URLs served by api/index.ts through a vercel.json rewrite. */
 const API_PAGES = ["/sitemap.xml", "/news-sitemap.xml", "/rss.xml", "/latest"];
