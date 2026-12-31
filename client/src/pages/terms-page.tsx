@@ -1,5 +1,6 @@
 import { NavigationBar } from "@/components/navigation-bar";
 import { Link } from "wouter";
+import { FREE_ALLOWANCE, LIMITS_DATE } from "@/content/plan-text";
 
 // Generic terms of service for NewsPlatform. Not legal advice — review before
 // relying on it for specific regulatory obligations.
@@ -159,7 +160,45 @@ export default function TermsPage() {
 
           <section>
             <h2 className="font-display text-2xl font-semibold mb-2">
-              10. Contact
+              10. Plans, trials and limits
+            </h2>
+            <p>
+              NewsPlatform has a Free plan and paid plans. What each plan
+              includes and costs is on the{" "}
+              <Link href="/pricing" className="text-primary hover:underline">
+                Pricing page
+              </Link>
+              .
+            </p>
+            <ul className="mt-2 list-disc space-y-2 pl-6">
+              <li>
+                From {LIMITS_DATE}, the Free plan covers {FREE_ALLOWANCE} at
+                one time. Before that date these limits do not apply.
+              </li>
+              <li>
+                Each account can take one free trial of a paid plan. A trial
+                that needs no card ends by itself, and nothing is charged. If
+                you start a trial before {LIMITS_DATE}, its days count from
+                that date.
+              </li>
+              <li>
+                When a paid plan or trial ends, your account goes back to
+                Free. Everything you have published stays online, and you can
+                still edit, unpublish or delete it. API keys are paused, not
+                deleted. If you have more channels than Free allows, you
+                choose which one you can post new articles to; until you
+                choose, it is the one you posted to most recently.
+              </li>
+              <li>
+                You can cancel a paid plan at any time by emailing us. It then
+                runs to the end of the period you have paid for.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="font-display text-2xl font-semibold mb-2">
+              11. Contact
             </h2>
             <p>
               Questions about these terms? Email{" "}
