@@ -4790,6 +4790,14 @@ app.delete("/api/v1/api-access-users/:userId", async (req, res) => {
 
 // --- Content API Helpers ---
 
+/** Warning for an article created without a valid topic; the caller is often an AI agent, so it says exactly what to do. */
+const missingCategoryWarning = (articleId: number) => ({
+  field: "categoryIds",
+  url: "",
+  reason: "category_missing",
+  message: `This article has no topic, so it is on no topic page. To fix it: GET /api/v1/content/categories, choose 1 to 3 ids, then PATCH /api/v1/content/articles/${articleId} with {"categoryIds": [<id>]}. Send categoryIds with every new article.`,
+});
+
 // Create a single article (shared logic for single and batch endpoints)
 async function createSingleArticle(
   articleData: any,
@@ -4942,6 +4950,8 @@ async function createSingleArticle(
       categoryResults.push(categoryIds[i]);
     }
   }
+
+  if (categoryResults.length === 0) warnings.push(missingCategoryWarning(article.id));
 
   // Update the category text field with the primary category name
   if (categoryIds.length > 0) {

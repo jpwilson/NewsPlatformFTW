@@ -71,6 +71,19 @@ and response fields. A failed image never fails the request; it is listed in
 `warnings`. The response adds `coverImage`, `gallery`, `excerpt`, `warnings`
 and, for a draft, `previewUrl`.
 
+An article created without a valid topic (no `categoryIds`, or none that
+exists) is still created, and `warnings` (also per article in a batch) says
+how to give it one:
+
+```json
+{
+  "field": "categoryIds",
+  "url": "",
+  "reason": "category_missing",
+  "message": "This article has no topic, so it is on no topic page. To fix it: GET /api/v1/content/categories, choose 1 to 3 ids, then PATCH /api/v1/content/articles/815 with {\"categoryIds\": [<id>]}. Send categoryIds with every new article."
+}
+```
+
 ```bash
 curl -X POST https://www.newsplatform.org/api/v1/content/articles \
   -H "X-API-Key: $NP_API_KEY" -H "Content-Type: application/json" \

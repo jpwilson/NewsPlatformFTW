@@ -275,6 +275,22 @@ const key = (k) => ({ "x-api-key": k });
   check("failed image reported, not fatal", j.warnings?.some((w) => w.field === "images[2]" && w.reason === "unsupported_type"), j.warnings);
   check("new fields: coverImage, gallery, excerpt", j.coverImage?.url === j.images[0].image_url && j.gallery?.length === 1 && j.excerpt === "Intro paragraph that is long enough.", { c: j.coverImage, g: j.gallery, e: j.excerpt });
   check("primary category name set", stored.category === "Business", stored.category);
+  check("with a topic: no category warning", !j.warnings.some((w) => w.reason === "category_missing"), j.warnings);
+
+  // No valid topic: created all the same, with one warning that says how to fix it.
+  const topicless = (res) => {
+    const w = (res.warnings || []).filter((x) => x.reason === "category_missing");
+    return w.length === 1 && w[0].field === "categoryIds" && w[0].url === "" && w[0].message.includes("GET /api/v1/content/categories") && w[0].message.includes(`PATCH /api/v1/content/articles/${res.id} `);
+  };
+  const plainBody = (title, extra) => ({ title, content: "<p>Body long enough here.</p>", contentFormat: "html", channelId: 10, published: false, ...extra });
+  let rc = await api.request("POST", "/api/v1/content/articles", { headers: key(OWNER_KEY), body: plainBody("No topic") });
+  check("no categoryIds → 201 with the category_missing warning", rc.status === 201 && !!row("articles", rc.json?.id) && topicless(rc.json), rc.json?.warnings);
+  rc = await api.request("POST", "/api/v1/content/articles/batch", { headers: key(OWNER_KEY), body: { articles: [plainBody("Batch without"), plainBody("Batch with", { categoryIds: [1] })] } });
+  check("batch: only the article without a topic is warned about", rc.status === 201 && rc.json?.summary?.succeeded === 2 && topicless(rc.json.created[0]) && rc.json.created[1].warnings.length === 0, rc.json);
+  stub.state.missingTables = ["article_categories"]; // the insert fails, as for an id that does not exist
+  rc = await api.request("POST", "/api/v1/content/articles", { headers: key(OWNER_KEY), body: plainBody("Unknown topic", { categoryIds: [987654] }) });
+  stub.state.missingTables = [];
+  check("a category that cannot be attached → 201 with the warning", rc.status === 201 && topicless(rc.json), rc.json);
 
   let r2 = await api.request("POST", "/api/v1/content/articles", {
     headers: key(OWNER_KEY),
