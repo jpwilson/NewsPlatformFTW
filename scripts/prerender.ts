@@ -139,7 +139,7 @@ function buildLlmsTxt(): string {
     "- There are no paid reader subscriptions, no paywall and no revenue share for writers."
   );
   lines.push(
-    "- The homepage story list is newest-first (by article creation time) and is not personalised per reader. The lead story at the top is chosen by a platform setting \u2014 by default the most-read article among the most recent day of content, optionally the newest article, the most-read of all time, or an article pinned by the editor (sponsored pins are labelled) \u2014 and a 'Most read' rail ranks by view count."
+    "- The homepage lists stories from channels NewsPlatform has reviewed, newest first (by article creation time), and is not personalised per reader. Every published article from every channel is on " + SITE_URL + "/latest. The lead story at the top is chosen by a platform setting \u2014 by default the most-read article from the most recent day of content, preferring one with a photo, optionally the newest article, the most-read of all time, or an article pinned by the editor (sponsored pins are labelled) \u2014 and a 'Most read' rail ranks by view count."
   );
   lines.push(
     "- Articles are filed under Politics, Business, Tech, AI, Science, Sports, Culture, Lifestyle, Education, Environment, Opinion and Law."

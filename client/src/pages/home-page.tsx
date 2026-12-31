@@ -8,6 +8,7 @@ import { NavigationBar } from "@/components/navigation-bar";
 import { SiteFooter } from "@/components/site-footer";
 import { CategoryRibbon } from "@/components/category-ribbon";
 import { MarketTicker } from "@/components/market-ticker";
+import { AdvertiseCard } from "@/components/advertise-card";
 import { ChannelCard } from "@/components/channel-card";
 import { FeedView } from "@/components/feed/feed-view";
 import { ActiveFilters, FilterPopover, SortMenu } from "@/components/feed/feed-controls";
@@ -149,7 +150,8 @@ export default function HomePage() {
               rowsTitle={defaultView ? "More top stories" : undefined}
               onTotal={onTotal}
               afterRows={
-                <div className="lg:hidden">
+                <div className="space-y-8 lg:hidden">
+                  <AdvertiseCard />
                   <MostRead cards={mostRead} />
                 </div>
               }
@@ -195,8 +197,9 @@ export default function HomePage() {
                 </div>
               )}
             </section>
-            <div className="hidden lg:block">
+            <div className="hidden space-y-8 lg:block">
               <MostRead cards={mostRead} />
+              <AdvertiseCard />
             </div>
           </aside>
         </div>

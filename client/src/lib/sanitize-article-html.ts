@@ -14,6 +14,8 @@ import {
   ALLOWED_TAGS,
   allAllowedAttrs,
   isAllowedIframeUrl,
+  isOutboundUrl,
+  OUTBOUND_REL,
 } from "@shared/article-html-policy";
 
 const ALLOWED_ATTR = allAllowedAttrs();
@@ -57,6 +59,7 @@ function installHooks() {
       if (style) node.setAttribute("style", style);
       else node.removeAttribute("style");
     }
+    if (node.tagName === "A" && isOutboundUrl(node.getAttribute("href"))) node.setAttribute("rel", OUTBOUND_REL);
     if (node.tagName !== "IFRAME") return;
     if (!isAllowedIframeUrl(node.getAttribute("src"))) node.remove();
   });

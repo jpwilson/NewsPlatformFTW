@@ -248,6 +248,8 @@ function ApiAccessManager() {
 
 function HomepageSettingsSection() {
   const [settings, setSettings] = React.useState<any>(null);
+  // The approved accounts box while it is being edited, else null.
+  const [accountsText, setAccountsText] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -296,9 +298,14 @@ function HomepageSettingsSection() {
             : null,
         mostReadWindow: settings.mostReadWindow,
         showReadingNow: !!settings.showReadingNow,
+        // Sent only when changed, so the other settings save before the column exists.
+        ...(accountsText !== null
+          ? { frontPageUsernames: accountsText.split(/[,\n]/).map((n) => n.trim()).filter(Boolean) }
+          : {}),
       });
       if (res.ok) {
         setSettings(await res.json());
+        setAccountsText(null);
         setSaved(true);
       } else {
         const err = await res.json().catch(() => ({}));
@@ -413,6 +420,29 @@ function HomepageSettingsSection() {
         <label htmlFor="show-reading-now" className="text-sm font-medium">
           Show “reading now” figure on cards
         </label>
+      </div>
+
+      <div>
+        <label htmlFor="front-page-accounts" className="block text-sm font-medium mb-1">
+          Accounts on the front page
+        </label>
+        <p className="text-xs text-muted-foreground mb-2">
+          Usernames, separated by commas. The front page lists only their
+          stories; leave it empty to list everyone's. Other stories stay on
+          their channel page, in topics, in search and on Latest. A lead story
+          you pick above can come from anyone.
+        </p>
+        <textarea
+          id="front-page-accounts"
+          rows={3}
+          className={selectClass}
+          value={accountsText ?? (settings.frontPageUsernames ?? []).join(", ")}
+          onChange={(e) => {
+            setAccountsText(e.target.value);
+            setSaved(false);
+          }}
+          placeholder="Everyone"
+        />
       </div>
 
       <div className="flex items-center gap-3 pt-2">

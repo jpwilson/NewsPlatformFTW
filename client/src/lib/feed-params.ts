@@ -81,6 +81,8 @@ export function feedApiParams(p: FeedParams): Record<string, string | undefined>
     topic: p.topics.length ? [...p.topics].sort().join(",") : undefined,
     channel: p.channels.length ? [...p.channels].sort((a, b) => a - b).join(",") : undefined,
     location: p.location || undefined,
+    // The edited front page lists only the accounts an admin approved for it.
+    front: isDefaultView(p) ? "1" : undefined,
   };
 }
 

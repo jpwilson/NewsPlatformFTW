@@ -1,49 +1,46 @@
 import { NavigationBar } from "@/components/navigation-bar";
 import { ArticleEditor } from "@/components/article-editor";
-import { Channel } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
-import { Redirect, useLocation } from "wouter";
+import { Redirect, useParams } from "wouter";
 import { Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { useMyChannels } from "@/hooks/use-my-channels";
 import { useSelectedChannel } from "@/hooks/use-selected-channel";
-import { apiRequest } from "@/lib/queryClient";
-import { useQuery } from "@tanstack/react-query";
 
 export default function CreateArticle() {
   const { user } = useAuth();
-  const [location, navigate] = useLocation();
-  const [isLoading, setIsLoading] = useState(true);
+  const { id: routeChannel } = useParams<{ id?: string }>();
   const { selectedChannelId } = useSelectedChannel();
 
   // The writer's own channels.
-  const { data: myChannels } = useMyChannels();
+  const { data: myChannels, isError, refetch } = useMyChannels();
   const userChannels = user ? (myChannels ?? []) : [];
-  const allChannels = userChannels;
 
-  // Determine which channel ID to use by default in the editor - prioritize the selected channel
-  const defaultChannelId =
-    selectedChannelId ||
-    (userChannels.length > 0 ? userChannels[0].id : undefined);
+  // The channel in the address, else the one last used, else the first. Only the
+  // writer's own: the last one used is remembered per browser, so it can belong
+  // to another account that signed in here.
+  const defaultChannelId = (
+    (routeChannel && userChannels.find((c) => String(c.id) === routeChannel || c.slug === routeChannel)) ||
+    userChannels.find((c) => c.id === selectedChannelId) ||
+    userChannels[0]
+  )?.id;
 
-  // Log state for debugging
-  useEffect(() => {
-    if (user) {
-      console.log("User ID:", user.id);
-      console.log("All channels:", allChannels.length);
-      console.log("User's channels:", userChannels.length);
-      console.log("Selected channel ID:", selectedChannelId);
-      console.log("Default channel ID for editor:", defaultChannelId);
-    }
+  // The list failed: say so. "No channels" would send a writer who has one to
+  // Create Channel.
+  if (user && !myChannels && isError) {
+    return (
+      <div className="min-h-screen bg-background">
+        <NavigationBar selectedChannelId={selectedChannelId} />
+        <div className="flex flex-col items-center justify-center gap-4 h-[calc(100vh-64px)] px-4 text-center">
+          <p className="text-muted-foreground">We couldn't load your channels.</p>
+          <Button onClick={() => refetch()}>Try again</Button>
+        </div>
+      </div>
+    );
+  }
 
-    // Set loading to false once we have the channel data
-    if (user && allChannels) {
-      setIsLoading(false);
-    }
-  }, [user, allChannels, userChannels, selectedChannelId, defaultChannelId]);
-
-  // Show loading state
-  if (isLoading) {
+  // Wait for the list: until it arrives, "no channels" is not known.
+  if (user && !myChannels) {
     return (
       <div className="min-h-screen bg-background">
         <NavigationBar selectedChannelId={selectedChannelId} />
@@ -61,7 +58,6 @@ export default function CreateArticle() {
 
   // Only redirect to channel creation if user has NO channels
   if (userChannels.length === 0) {
-    console.log("User has no channels, redirecting to channel creation");
     return <Redirect to="/channels/new" />;
   }
 

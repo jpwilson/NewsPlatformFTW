@@ -14,6 +14,8 @@ import {
   ALLOWED_TAGS,
   ALLOWED_URL_SCHEMES,
   GLOBAL_ATTRS,
+  isOutboundUrl,
+  OUTBOUND_REL,
   TAG_ATTRS,
 } from "../../shared/article-html-policy.js";
 
@@ -25,7 +27,14 @@ const allowedStyles = {
 
 const OPTIONS = {
   allowedTags: ALLOWED_TAGS,
-  allowedAttributes: { "*": GLOBAL_ATTRS, ...TAG_ATTRS },
+  allowedAttributes: { "*": GLOBAL_ATTRS, ...TAG_ATTRS, a: [...TAG_ATTRS.a, "rel"] },
+  // `rel` is ours alone: an author's own value is always replaced or dropped.
+  transformTags: {
+    a: (tagName, { rel: _rel, ...attribs }) => ({
+      tagName,
+      attribs: isOutboundUrl(attribs.href) ? { ...attribs, rel: OUTBOUND_REL } : attribs,
+    }),
+  },
   allowedSchemes: ALLOWED_URL_SCHEMES,
   allowedSchemesAppliedToAttributes: ["href", "src", "srcset"],
   allowProtocolRelative: false,

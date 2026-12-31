@@ -584,7 +584,7 @@ section("article HTML is sanitised on write");
     '<figure class="article-figure"><img src="', "<figcaption>A caption. Photo: Agency</figcaption>",
     '<div class="article-gallery" data-count="2">', '<div class="video-embed"><iframe src="https://www.youtube-nocookie.com/embed/abcdef12345"',
     'src="https://player.vimeo.com/video/123456"', '<div class="article-chart" data-chart="', "<code>code</code>",
-    '<a href="https://example.com/a">link</a>', "<h2>A section</h2>", "<ol><li>one</li>", "<ul><li>a</li>", "<hr />",
+    '<a href="https://example.com/a" rel="ugc nofollow noopener">link</a>', "<h2>A section</h2>", "<ol><li>one</li>", "<ul><li>a</li>", "<hr />",
   ];
   const missing = MARKERS.filter((m) => !stored.includes(m));
   check("the rich format survives sanitising on write", r.status === 201 && missing.length === 0, { missing, stored: stored.slice(0, 300) });

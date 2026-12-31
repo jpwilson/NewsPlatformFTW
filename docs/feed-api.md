@@ -126,6 +126,11 @@ GET /api/feed?topic=technology&sort=views&limit=2
   unknown or has no published article).
 - An empty result is `200 { "items": [], "nextCursor": null, "total": 0 }`.
 
+`front=1` asks for the edited front page: with `sort=newest` it returns only
+stories from the accounts approved for it (see `settings` under
+`GET /api/home`). The home page sends it on its default view. Other sorts ignore it, and
+`topic`, `channel` and `location` still work with it.
+
 Paging is a keyset for `newest` (new stories arriving while a reader scrolls
 do not shift the pages) and an offset for the other sorts.
 
@@ -156,15 +161,20 @@ Everything the home page needs besides the feed, in one small request.
 }
 ```
 
-- `settings`: as `GET /api/homepage/settings`.
+- `settings`: as `GET /api/homepage/settings`. `hero`, `mostRead` and
+  `channels` come only from the channels of the accounts approved for the front
+  page: `homepage_settings.front_page_user_ids`, set in Admin → Homepage, or
+  `REVIEWED_USER_IDS` in `api/_lib/feed.js` while nothing is saved. An empty
+  list means everyone. Admins get the list as `frontPageUsernames`.
 - `hero` (`null` when nothing is published), by `settings.heroMode`, the
   same rules the home page used to apply in the browser:
   - `manual`, `manual_sponsored`: the featured article, if it is published;
-    otherwise as `recency_most_read`.
+    otherwise as `recency_most_read`. It may come from any account.
   - `newest`: the newest article.
   - `most_read_all_time`: the most viewed article (ties: the newer).
   - `recency_most_read` (default): the most viewed article created within
-    `heroRecencyHours` of the newest article (ties: the newer).
+    `heroRecencyHours` of the newest article (ties: the newer), taking the
+    first of the top 20 that has a photo, because the lead is a photo slot.
 - `heroSponsored`: `true` only when `heroMode` is `manual_sponsored` and the
   hero is the featured article (show the "Sponsored" disclosure).
 - `mostRead`: up to 5 cards, most viewed first (ties: the newer), created

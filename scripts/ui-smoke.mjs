@@ -73,7 +73,7 @@ const base = arg("url") || (await startOffline());
 
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 } catch (err) {
   console.log(`ui-smoke: skipped (Chromium is not available: ${String(err.message).split("\n")[0]}).`);
   process.exit(0);
@@ -136,10 +136,30 @@ const viewports = [
 ];
 
 let searchAvailable = true;
+let searchFor = "black friday";
 {
   const r = await fetch(`${base}/api/search?q=news&limit=1`).catch(() => null);
   searchAvailable = !!r && r.ok && (r.headers.get("content-type") || "").includes("json");
+  // A phrase the data has: a snapshot of the live site has Black Friday stories,
+  // the synthetic seed has elections.
+  const found = searchAvailable ? await fetch(`${base}/api/search?q=${encodeURIComponent(searchFor)}&limit=1`).then((x) => x.json()).catch(() => null) : null;
+  if (searchAvailable && !found?.articles?.items?.length) searchFor = "election";
   if (!searchAvailable) notes.push("GET /api/search is not available on this server yet: search checks are skipped, screenshots still taken.");
+}
+
+// New Article opened directly, with the channel list slow: it must wait for the list,
+// not send a writer who has a channel to Create Channel.
+{
+  const { page, context } = await newPage(viewports[1].vp);
+  await signIn(page);
+  await page.route("**/api/user/channels*", async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await r.continue();
+  });
+  await page.goto(base + "/articles/new", { waitUntil: "domcontentloaded" });
+  const opened = await page.getByRole("heading", { name: "Create Article" }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  check("new article: opens the editor when the channel list is slow", opened && new URL(page.url()).pathname === "/articles/new", page.url());
+  await context.close();
 }
 
 for (const { tag, vp } of viewports) {
@@ -254,7 +274,7 @@ for (const { tag, vp } of viewports) {
   const input = page.getByRole("combobox").or(page.locator('[cmdk-input]')).first();
   await input.waitFor({ timeout: 10_000 });
   check("'/' opens search with the field focused", await input.evaluate((el) => el === document.activeElement));
-  await page.keyboard.type("black friday", { delay: 30 });
+  await page.keyboard.type(searchFor, { delay: 30 });
   await page.waitForTimeout(1500);
   if (searchAvailable) {
     check("search dialog shows stories", (await page.locator('[cmdk-item][data-value^="story:"]').count()) > 0);
@@ -316,7 +336,7 @@ for (const { tag, vp } of viewports) {
   await shot(dark.page, `home-dark-${tag}`);
   await dark.page.keyboard.press("/");
   await dark.page.locator("[cmdk-input]").waitFor();
-  await dark.page.keyboard.type("black friday", { delay: 30 });
+  await dark.page.keyboard.type(searchFor, { delay: 30 });
   await dark.page.waitForTimeout(1500);
   await shot(dark.page, `search-dark-${tag}`);
   await dark.context.close();

@@ -132,17 +132,42 @@ export function parseFeedQuery(query = {}) {
     cursor = decodeCursor(rawCursor, sort);
     if (!cursor) return { error: { status: 400, code: "bad_cursor", error: "Invalid cursor" } };
   }
-  return { limit, sort, asc: dir === "asc", topics, channels, location, cursor };
+  return { limit, sort, asc: dir === "asc", topics, channels, location, cursor, front: first(query.front) === "1" };
 }
 
 /* -------------------------------------------------------------- queries */
 
 /**
+ * Accounts on the front page until a list is saved in Admin -> Homepage:
+ * reviewed 2026-12-31, they publish news and features rather than promotion.
+ */
+export const REVIEWED_USER_IDS = [1, 3, 4, 5, 200, 233];
+
+/** Keeps an articles query to the given channels; null means every channel. */
+const inChannels = (q, ids) => (ids ? q.in("channel_id", ids) : q);
+
+/**
+ * The channels the front page lists: those of the accounts an admin approved
+ * (settings.frontPageUserIds). Null means every channel: no account is listed,
+ * or none of them has a channel.
+ */
+export async function frontChannelIds(sb, settings) {
+  const owners = (Array.isArray(settings?.frontPageUserIds) ? settings.frontPageUserIds : [])
+    .map(Number)
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+  if (!owners.length) return null;
+  const rows = await fetchAllRows(() => sb.from("channels").select("id").in("user_id", owners).order("id", { ascending: true }), {
+    maxRows: SCAN_MAX,
+  });
+  return rows.length ? rows.map((r) => Number(r.id)) : null;
+}
+
+/**
  * Applies the shared filters (published, channel, location, topic ids) to an
  * `articles` query whose select includes TOPIC_JOIN when `topicIds` is set.
  */
-function applyFilters(q, { channels, location, topicIds }) {
-  q = q.eq("published", true);
+function applyFilters(q, { channels, location, topicIds, front }) {
+  q = inChannels(q.eq("published", true), front);
   if (channels && channels.length) q = q.in("channel_id", channels);
   if (location) q = q.ilike("location", `%${location}%`);
   if (topicIds && topicIds.length) q = q.in("tf.category_id", topicIds);
@@ -285,7 +310,7 @@ async function rankedIds(sb, { sort, asc, channels, location, topicIds }) {
  * One page of the feed.
  * @returns {Promise<{ status: number, body: any }>}
  */
-export async function feedPage(sb, query) {
+export async function feedPage(sb, query, { getHomepageSettings } = {}) {
   const p = parseFeedQuery(query);
   if (p.error) return { status: p.error.status, body: { error: p.error.error, code: p.error.code } };
   const { limit, sort, asc, channels, location, cursor } = p;
@@ -300,7 +325,9 @@ export async function feedPage(sb, query) {
     }
     topicIds = [...ids].sort((a, b) => a - b);
   }
-  const filters = { channels, location, topicIds };
+  // The front page only: channels, topics and search always show everything.
+  const front = p.front && sort === "newest" && getHomepageSettings ? await frontChannelIds(sb, await getHomepageSettings()) : null;
+  const filters = { channels, location, topicIds, front };
   const isFirst = !cursor;
 
   if (RANKED.has(sort)) {
@@ -432,8 +459,8 @@ export async function channelList(sb, { description = false } = {}) {
 const WINDOW_HOURS = { "24h": 24, "7d": 24 * 7, "30d": 24 * 30 };
 
 /** Published article ids by views (ties: newer), optionally created at or after `since`. */
-async function topByViews(sb, { since = null, limit }) {
-  let q = sb.from("articles").select("id").eq("published", true);
+async function topByViews(sb, { since = null, limit, front }) {
+  let q = inChannels(sb.from("articles").select("id").eq("published", true), front);
   if (since) q = q.gte("created_at", since);
   const { data, error } = await q
     .order("view_count", { ascending: false, nullsFirst: false })
@@ -444,46 +471,55 @@ async function topByViews(sb, { since = null, limit }) {
   return (data || []).map((r) => r.id);
 }
 
+/** The first of `ids` that has a photo, else the first. The lead is a photo slot. */
+async function firstWithPhoto(sb, ids) {
+  if (ids.length < 2) return ids[0] ?? null;
+  const { data, error } = await sb.from("article_images").select("article_id").in("article_id", ids);
+  if (error) throw error;
+  const withPhoto = new Set((data || []).map((r) => Number(r.article_id)));
+  return ids.find((id) => withPhoto.has(Number(id))) ?? ids[0];
+}
+
 /**
  * The hero id for the homepage settings (same rules the browser used to
- * apply over the newest 1,000; see docs/feed-api.md).
+ * apply over the newest 1,000; see docs/feed-api.md). `front`: the channels it
+ * may come from (frontChannelIds); a pinned article may come from any channel.
  */
-export async function pickHeroId(sb, settings) {
+export async function pickHeroId(sb, settings, front = null) {
   const mode = settings.heroMode;
   if ((mode === "manual" || mode === "manual_sponsored") && settings.featuredArticleId != null) {
     const { data, error } = await sb.from("articles").select("id").eq("published", true).eq("id", settings.featuredArticleId).limit(1);
     if (error) throw error;
     if (data && data[0]) return { id: data[0].id, pinned: true };
   }
-  const { data: newest, error } = await sb
-    .from("articles")
-    .select("id, created_at")
-    .eq("published", true)
+  const { data: newest, error } = await inChannels(sb.from("articles").select("id, created_at").eq("published", true), front)
     .order("created_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: false })
     .limit(1);
   if (error) throw error;
   if (!newest || !newest[0]) return { id: null, pinned: false };
   if (mode === "newest") return { id: newest[0].id, pinned: false };
-  if (mode === "most_read_all_time") return { id: (await topByViews(sb, { limit: 1 }))[0] ?? null, pinned: false };
+  if (mode === "most_read_all_time") return { id: (await topByViews(sb, { limit: 1, front }))[0] ?? null, pinned: false };
   const hours = Number(settings.heroRecencyHours) || 24;
   const since = newest[0].created_at ? new Date(Date.parse(newest[0].created_at) - hours * 3600_000).toISOString() : null;
-  return { id: (await topByViews(sb, { since, limit: 1 }))[0] ?? newest[0].id, pinned: false };
+  return { id: (await firstWithPhoto(sb, await topByViews(sb, { since, limit: 20, front }))) ?? newest[0].id, pinned: false };
 }
 
 /** Body of GET /api/home. */
 export async function homeData(sb, { getHomepageSettings, now = Date.now() }) {
-  const settings = await getHomepageSettings();
+  // Which accounts are approved is not public.
+  const { frontPageUserIds, ...settings } = await getHomepageSettings();
+  const front = await frontChannelIds(sb, { frontPageUserIds });
   const hours = WINDOW_HOURS[settings.mostReadWindow];
   const since = hours ? new Date(now - hours * 3600_000).toISOString() : null;
   const [hero, windowed, channels, countRes] = await Promise.all([
-    pickHeroId(sb, settings),
-    topByViews(sb, { since, limit: 5 }),
+    pickHeroId(sb, settings, front),
+    topByViews(sb, { since, limit: 5, front }),
     channelList(sb, { description: true }),
     sb.from("articles").select("id", { count: "exact", head: true }).eq("published", true),
   ]);
   if (countRes.error) throw countRes.error;
-  const mostReadIds = windowed.length || !since ? windowed : await topByViews(sb, { limit: 5 });
+  const mostReadIds = windowed.length || !since ? windowed : await topByViews(sb, { limit: 5, front });
   const cards = await cardsByIds(sb, [...(hero.id != null ? [hero.id] : []), ...mostReadIds]);
   const byId = new Map(cards.map((c) => [c.id, c]));
   return {
@@ -491,7 +527,7 @@ export async function homeData(sb, { getHomepageSettings, now = Date.now() }) {
     hero: hero.id != null ? byId.get(Number(hero.id)) || null : null,
     heroSponsored: settings.heroMode === "manual_sponsored" && hero.pinned,
     mostRead: mostReadIds.map((id) => byId.get(Number(id))).filter(Boolean),
-    channels: channels.slice(0, 12),
+    channels: channels.filter((c) => !front || front.includes(Number(c.id))).slice(0, 12),
     total: countRes.count ?? 0,
   };
 }
@@ -559,7 +595,7 @@ export function registerFeedRoutes(app, deps) {
 
   app.get("/api/feed", async (req, res) => {
     try {
-      const { status, body } = await feedPage(supabase, req.query);
+      const { status, body } = await feedPage(supabase, req.query, { getHomepageSettings: deps.getHomepageSettings });
       sendPublic(res, status, body);
     } catch (err) {
       fail(res, "GET /api/feed", err);
