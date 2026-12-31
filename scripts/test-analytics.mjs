@@ -20,6 +20,7 @@ import { createClient } from "@supabase/supabase-js";
 import { startStubSupabase } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import * as A from "../api/_lib/analytics.js";
+import { CRAWLER_TOKENS } from "../api/_lib/crawler-pages.js";
 
 let failures = 0;
 const out = [];
@@ -303,6 +304,29 @@ section("recordPageEvent: stored row and timing");
   const gpc = await A.recordPageEvent(sb, { headers: { ...req.headers, "sec-gpc": "1" }, body: {} }, { kind: "view", path: "/" });
   const flag = await A.recordPageEvent(sb, { headers: req.headers, body: { dnt: true } }, { kind: "view", path: "/" });
   check("Do Not Track, GPC and the client's dnt flag: nothing written", !dnt && !gpc && !flag && stub.table("page_events").length === n0);
+}
+
+section("crawler names");
+{
+  // Crawler tokens (api/_lib/crawler-pages.js) become the table's display names.
+  const written = (bot) => A.buildEventRow({ headers: {}, body: {} }, { kind: "bot", bot, path: "/", status: 200 }).bot;
+  const names = { GPTBot: "GPTBot (OpenAI)", "OAI-SearchBot": "ChatGPT search", CCBot: "Common Crawl", BraveSearchBot: "Brave Search", "Google-InspectionTool": "Googlebot", yandex: "YandexBot", Facebot: "Facebook preview", Slurp: "Slurp" };
+  for (const [token, name] of Object.entries(names)) check(`token ${token} is written as "${name}"`, written(token) === name, written(token));
+  check("no crawler token becomes \"Other bot\"", CRAWLER_TOKENS.every((t) => A.botDisplayName(t) !== "Other bot"));
+  check("display names are kept, never matched again", ["Common Crawl", "ChatGPT (user)", "Google (other)", "Other bot"].every((n) => A.botDisplayName(n) === n && written(n) === n));
+  check("Brave's crawler is recognised from its user agent", A.botFromUserAgent("Mozilla/5.0 (compatible; BraveSearchBot/1.0)") === "Brave Search");
+
+  // Rows stored before the names were mapped: counted under the display name, unchanged in the table.
+  const before = stub.table("page_events").length;
+  const raw = [["GPTBot", 200], ["GPTBot (OpenAI)", 200], ["OAI-SearchBot", 404], ["Common Crawl", 200], ["CCBot", 200], ["BraveSearchBot", 200]];
+  raw.forEach(([bot, status], i) => stub.table("page_events").push({ id: 9000 + i, ts: at("2026-11-12T05:00:00Z"), kind: "bot", path: "/", bot, status }));
+  A._resetAnalyticsState();
+  const { list } = (await A.buildAnalytics(sb, { range: "7d", tz: 0, now: NOW })).traffic.bots;
+  const row = (name) => list.find((b) => b.name === name) || {};
+  check("stored tokens and names are one crawler", row("GPTBot (OpenAI)").hits === 3 && row("Common Crawl").hits === 2 && !list.some((b) => ["GPTBot", "CCBot", "Other bot"].includes(b.name)), list);
+  check("AI crawlers count as AI, search crawlers do not", row("GPTBot (OpenAI)").ai && row("ChatGPT search").ai && row("Common Crawl").ai && row("Brave Search").ai === false && row("Googlebot").ai === false, list);
+  check("stored rows are not changed", stub.table("page_events").filter((e) => e.id >= 9000).every((e, i) => e.bot === raw[i][0]));
+  stub.table("page_events").splice(before);
 }
 
 section("beacon validation");

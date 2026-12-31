@@ -101,6 +101,7 @@ export declare function clientIp(req: any): string;
 export declare function visitorHash(req: any, now?: Date): string;
 export declare function referrerHost(v: unknown): string | null;
 export declare function botFromUserAgent(ua: unknown): string | null;
+export declare function botDisplayName(token: string): string;
 export declare function deviceFromUserAgent(ua: unknown): string;
 export declare function browserFromUserAgent(ua: unknown): string;
 export declare function _resetAnalyticsState(): void;

@@ -77,9 +77,10 @@ const BOTS = [
   [/bingbot|BingPreview/i, "Bingbot", false],
   [/Applebot/i, "Applebot", false],
   [/DuckDuckBot/i, "DuckDuckBot", false],
-  [/YandexBot/i, "YandexBot", false],
+  [/BraveSearchBot/i, "Brave Search", false],
+  [/YandexBot|^yandex$/i, "YandexBot", false],
   [/Baiduspider/i, "Baiduspider", false],
-  [/facebookexternalhit|facebookcatalog/i, "Facebook preview", false],
+  [/facebookexternalhit|facebookcatalog|Facebot/i, "Facebook preview", false],
   [/Twitterbot/i, "X / Twitter preview", false],
   [/LinkedInBot/i, "LinkedIn preview", false],
   [/Slackbot/i, "Slack preview", false],
@@ -153,7 +154,20 @@ export function botFromUserAgent(ua) {
   return null;
 }
 
+const BOT_NAMES = new Set(BOTS.map((b) => b[1]));
 const AI_BOT_NAMES = new Set(BOTS.filter((b) => b[2]).map((b) => b[1]));
+
+/**
+ * Display name for a crawler token (`GPTBot`, as crawlerName() returns it and
+ * as older page_events rows hold it). A display name comes back unchanged:
+ * it must not reach the patterns, where "Common Crawl" is an "Other bot".
+ * A token the table does not know keeps its own name.
+ */
+export function botDisplayName(token) {
+  if (BOT_NAMES.has(token)) return token;
+  const known = BOTS.find(([re, name]) => name !== "Other bot" && re.test(token));
+  return known ? known[1] : token;
+}
 
 export function deviceFromUserAgent(ua) {
   const s = String(ua || "");
@@ -219,7 +233,8 @@ export function buildEventRow(req, fields = {}) {
   const body = req?.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
   const pick = (k) => (fields[k] !== undefined ? fields[k] : body[k]);
   const ua = header(req, "user-agent");
-  const bot = typeof fields.bot === "string" ? cleanToken(fields.bot, 60) : botFromUserAgent(ua);
+  const token = typeof fields.bot === "string" ? botDisplayName(fields.bot.trim()) : null;
+  const bot = token === null ? botFromUserAgent(ua) : BOT_NAMES.has(token) ? token : cleanToken(token, 60);
   const utm = pick("utm") && typeof pick("utm") === "object" ? pick("utm") : {};
   const slug = req?.params?.slug;
   const path =
@@ -714,7 +729,7 @@ async function buildTraffic(sb, r, paging) {
   for (const e of ev.rows) {
     if (e.kind === "bot" || e.bot) {
       botTotal++;
-      const name = e.bot || "Other bot";
+      const name = botDisplayName(e.bot || "Other bot");
       const b = bots.get(name) || { name, ai: AI_BOT_NAMES.has(name), hits: 0, errors: 0, lastSeen: null };
       b.hits++;
       if (e.status >= 400) {
