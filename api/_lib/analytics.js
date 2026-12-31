@@ -80,7 +80,7 @@ const BOTS = [
   [/Applebot/i, "Applebot", false],
   [/DuckDuckBot/i, "DuckDuckBot", false],
   [/BraveSearchBot/i, "Brave Search", false],
-  [/YandexBot|^yandex$/i, "YandexBot", false],
+  [/YandexBot|yandex\.com\/bots|^yandex$/i, "YandexBot", false],
   [/Baiduspider/i, "Baiduspider", false],
   [/facebookexternalhit|facebookcatalog|Facebot/i, "Facebook preview", false],
   [/Twitterbot/i, "X / Twitter preview", false],
@@ -89,7 +89,12 @@ const BOTS = [
   [/Discordbot/i, "Discord preview", false],
   [/WhatsApp/i, "WhatsApp preview", false],
   [/TelegramBot/i, "Telegram preview", false],
-  [/bot\b|crawler|spider|crawl|slurp|headless|python-requests|curl\/|wget\//i, "Other bot", false],
+  [/Pinterestbot|Pinterest\/0\.|^Pinterest$/i, "Pinterest", false],
+  [/redditbot/i, "Reddit preview", false],
+  [/Cardyb/i, "Bluesky preview", false],
+  [/SkypeUriPreview/i, "Skype / Teams preview", false],
+  // "Cubot" is a phone brand, not a robot.
+  [/(?<!cu)bot\b|crawler|spider|crawl|slurp|headless|lighthouse|vercel-screenshot|python-requests|curl\/|wget\//i, "Other bot", false],
 ];
 
 /** Referrer hosts that are AI assistants or search engines. */

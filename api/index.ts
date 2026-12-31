@@ -40,6 +40,7 @@ import {
   findArticle,
   isValidPreviewToken,
   previewToken,
+  categoryNames,
   replaceArticleCategories,
   replaceArticleImages,
   serializeArticle,
@@ -3267,7 +3268,7 @@ app.post("/api/articles/:slug/view", async (req, res) => {
 
     // Crawlers that run the page's scripts are logged as crawlers, never counted as readers.
     if (botFromUserAgent(req.headers["user-agent"])) {
-      recordPageEvent(supabase, req, { kind: "view", articleId: article.id }).catch(() => {});
+      await recordPageEvent(supabase, req, { kind: "view", articleId: article.id });
       return res.json({
         success: true,
         counted: false,
@@ -3370,8 +3371,8 @@ app.post("/api/articles/:slug/view", async (req, res) => {
       );
     }
 
-    // Optional page_events log (no-op until the analytics module ships).
-    recordPageEvent(supabase, req, { kind: "view", articleId, userId }).catch(() => {});
+    // Awaited (at most 250 ms; never throws): a function frozen after its answer loses the row.
+    await recordPageEvent(supabase, req, { kind: "view", articleId, userId });
 
     // Return the current view count
     res.json({
@@ -4810,6 +4811,14 @@ const missingCategoryWarning = (articleId: number) => ({
   message: `This article has no topic, so it is on no topic page. To fix it: GET /api/v1/content/categories, choose 1 to 3 ids, then PATCH /api/v1/content/articles/${articleId} with {"categoryIds": [<id>]}. Send categoryIds with every new article.`,
 });
 
+/** Warning for topic ids that do not exist; the article keeps the others. */
+const unknownCategoryWarning = (ids: unknown[]) => ({
+  field: "categoryIds",
+  url: "",
+  reason: "category_not_found",
+  message: `No category with id ${ids.join(", ")}. GET /api/v1/content/categories lists the ids.`,
+});
+
 // Create a single article (shared logic for single and batch endpoints)
 async function createSingleArticle(
   articleData: any,
@@ -4820,7 +4829,6 @@ async function createSingleArticle(
     content,
     contentFormat = "markdown",
     channelId,
-    categoryIds = [],
     location,
     locationLat,
     locationLng,
@@ -4832,7 +4840,9 @@ async function createSingleArticle(
   if (!title?.trim()) throw new Error("Title is required");
   if (!content?.trim()) throw new Error("Content is required");
   if (!channelId) throw new Error("channelId is required");
-  if (categoryIds.length > 3) throw new Error("Maximum 3 categories allowed");
+  const sentCategories = articleData.categoryIds ?? [];
+  if (!Array.isArray(sentCategories)) throw new Error("categoryIds must be an array of category ids");
+  if (sentCategories.length > 3) throw new Error("Maximum 3 categories allowed");
   const imageFields = parseImageFields(articleData);
   if (imageFields.error) throw new Error(imageFields.error);
   if (excerpt !== undefined && excerpt !== null && (typeof excerpt !== "string" || excerpt.length > 300)) {
@@ -4937,6 +4947,17 @@ async function createSingleArticle(
     articleRecord.geom = `SRID=4326;POINT(${locationLng} ${locationLat})`;
   }
 
+  // Topics that exist, in the order sent; the first is primary and names the
+  // article's category. The others are reported, never dropped silently.
+  const wantedIds = [...new Set(sentCategories.map(Number))].filter((id) => Number.isInteger(id) && id > 0 && id <= 2147483647);
+  const names = await categoryNames(supabase, wantedIds).catch((err: any) => {
+    throw new Error(`Failed to create article: ${err?.message || "could not read the categories"}`);
+  });
+  const categoryIds = wantedIds.filter((id) => names.has(id));
+  const unknownIds = [...new Set(sentCategories)].filter((id) => !names.has(Number(id)));
+  if (unknownIds.length) warnings.push(unknownCategoryWarning(unknownIds));
+  if (categoryIds.length) articleRecord.category = names.get(categoryIds[0]);
+
   // Insert article
   const { data: article, error: createError } = await supabase
     .from("articles")
@@ -4949,36 +4970,18 @@ async function createSingleArticle(
   }
 
   // Handle categories
-  const categoryResults = [];
-  for (let i = 0; i < categoryIds.length; i++) {
-    const { error: catError } = await supabase
-      .from("article_categories")
-      .insert([{
-        article_id: article.id,
-        category_id: categoryIds[i],
-        is_primary: i === 0,
-      }]);
-    if (!catError) {
-      categoryResults.push(categoryIds[i]);
+  let categoryResults = categoryIds;
+  if (categoryIds.length) {
+    try {
+      await replaceArticleCategories(supabase, article.id, categoryIds);
+    } catch (err) {
+      console.error("Error attaching categories:", err);
+      categoryResults = [];
+      await supabase.from("articles").update({ category: "" }).eq("id", article.id);
     }
   }
 
   if (categoryResults.length === 0) warnings.push(missingCategoryWarning(article.id));
-
-  // Update the category text field with the primary category name
-  if (categoryIds.length > 0) {
-    const { data: catData } = await supabase
-      .from("categories")
-      .select("name")
-      .eq("id", categoryIds[0])
-      .single();
-    if (catData) {
-      await supabase
-        .from("articles")
-        .update({ category: catData.name })
-        .eq("id", article.id);
-    }
-  }
 
   // Attach the stored images (cover first). Legacy callers may set `order`.
   let processedImages: any[] = [];
@@ -5212,8 +5215,9 @@ function validateV1Patch(body: any): string | null {
   if (excerpt !== undefined && excerpt !== null && (typeof excerpt !== "string" || excerpt.length > 300)) return "excerpt must be a string of at most 300 characters, or null";
   if (channelId !== undefined && !(Number.isInteger(channelId) && channelId > 0)) return "channelId must be a positive integer";
   if (categoryIds !== undefined) {
-    if (!Array.isArray(categoryIds) || !categoryIds.every((c) => Number.isInteger(c) && c > 0)) return "categoryIds must be an array of category ids";
+    if (!Array.isArray(categoryIds) || !categoryIds.every((c) => Number.isInteger(c) && c > 0 && c <= 2147483647)) return "categoryIds must be an array of category ids";
     if (categoryIds.length > 3) return "Maximum 3 categories allowed";
+    if (new Set(categoryIds).size !== categoryIds.length) return "categoryIds must not repeat an id";
   }
   if (location !== undefined && location !== null && typeof location !== "string") return "location must be a string or null";
   for (const [name, v] of [["locationLat", locationLat], ["locationLng", locationLng]]) {
@@ -5235,6 +5239,11 @@ app.patch("/api/v1/content/articles/:id", async (req, res) => {
     if (invalid) return v1Error(res, 400, "validation_failed", invalid);
     const imageFields = parseImageFields(body);
     if (imageFields.error) return v1Error(res, 400, "validation_failed", imageFields.error);
+
+    // Topics must exist: checked before anything is written.
+    const topicNames = await categoryNames(supabase, body.categoryIds || []);
+    const unknownTopics = (body.categoryIds || []).filter((id: number) => !topicNames.has(id));
+    if (unknownTopics.length) return v1Error(res, 400, "validation_failed", `${unknownCategoryWarning(unknownTopics).message} Nothing was changed.`);
 
     // Channel move: must exist and belong to the key's user.
     if (body.channelId !== undefined && body.channelId !== article.channel_id) {
@@ -5310,14 +5319,7 @@ app.patch("/api/v1/content/articles/:id", async (req, res) => {
       fields.geom = typeof lat === "number" && typeof lng === "number" ? `SRID=4326;POINT(${lng} ${lat})` : null;
     }
     if (body.published !== undefined) fields.status = body.published ? "published" : "draft";
-    if (body.categoryIds !== undefined) {
-      let primaryName = "";
-      if (body.categoryIds.length) {
-        const { data: cat } = await supabase.from("categories").select("name").eq("id", body.categoryIds[0]).maybeSingle();
-        primaryName = cat?.name || "";
-      }
-      fields.category = primaryName;
-    }
+    if (body.categoryIds !== undefined) fields.category = topicNames.get(body.categoryIds[0]) || "";
 
     const { article: updated, previousSlug } = await updateArticleFields(supabase, article, fields, {
       slugMode: body.regenerateSlug === true ? "regenerate" : "keep",

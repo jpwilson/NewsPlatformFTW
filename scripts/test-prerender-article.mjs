@@ -22,6 +22,7 @@ import path from "node:path";
 let lastQuery = "";
 let rows = [];
 let moreRows = [];
+let articleError = null; // { status, code }: what the next article reads answer
 
 const supabase = http.createServer((req, res) => {
   // The "more from this channel" query selects only card columns.
@@ -29,6 +30,10 @@ const supabase = http.createServer((req, res) => {
   // Only article reads count here: the handler also logs the crawler hit to
   // page_events afterwards, which must not hide the query under test.
   if (!isMore && req.url.startsWith("/rest/v1/articles")) lastQuery = req.url;
+  if (articleError && !isMore && req.url.startsWith("/rest/v1/articles")) {
+    res.writeHead(articleError.status, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ code: articleError.code, message: "secret detail" }));
+  }
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify(isMore ? moreRows : rows));
 });
@@ -102,10 +107,10 @@ function mockRes() {
   return res;
 }
 
-async function get(path, userAgent = "GPTBot/1.0") {
+async function get(path, userAgent = "GPTBot/1.0", host = "www.newsplatform.org") {
   const res = mockRes();
   await handler(
-    { url: path, query: { path }, headers: { "user-agent": userAgent, host: "www.newsplatform.org" } },
+    { url: path, query: { path }, headers: { "user-agent": userAgent, host } },
     res
   );
   return res;
@@ -147,6 +152,19 @@ check(
   lastQuery.includes("published=eq.true"),
   lastQuery
 );
+
+res = await get("/articles/7/2026-10-20-a-real-story", "GPTBot/1.0", "some-alias.vercel.app");
+check(
+  "the canonical address never follows the request's host",
+  res.body.includes('rel="canonical" href="https://www.newsplatform.org/articles/7/2026-10-20-a-real-story"') && !res.body.includes("vercel.app")
+);
+articleError = { status: 500, code: "57014" };
+res = await get("/articles/7");
+check("database failure → 503 with Retry-After, never 404", res.statusCode === 503 && res.headers["retry-after"] === "120" && /no-store/.test(res.headers["cache-control"]) && !res.body.includes("secret"), res.statusCode);
+articleError = { status: 400, code: "22003" };
+res = await get("/articles/99999999999999999999");
+check("an id that cannot exist → 404", res.statusCode === 404, res.statusCode);
+articleError = null;
 
 // 2. A draft (the stub returns nothing, as the filtered query would) is a 404
 //    and is never cached.

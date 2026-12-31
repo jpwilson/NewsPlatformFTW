@@ -152,7 +152,7 @@ disk, and the stories from the database at the same time.
 - `/home.html` cannot be read (two tries): the last copy this instance read,
   or, if it never read one, a 302 to `/home.html`.
 
-`latestStories` takes an optional list of channel ids; none is passed today.
+`latestStories` gets the channel ids of the accounts approved for the front page.
 
 ### Crawl paths: `/latest` and channel pages
 

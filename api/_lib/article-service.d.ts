@@ -17,6 +17,7 @@ export declare function replaceArticleImages(
   rows: { image_url: string; caption?: string | null; order?: number }[],
   options?: { renumber?: boolean }
 ): Promise<any[]>;
+export declare function categoryNames(sb: any, ids: number[]): Promise<Map<number, string>>;
 export declare function replaceArticleCategories(sb: any, articleId: number, categoryIds: number[]): Promise<void>;
 export declare function deleteArticle(
   sb: any,

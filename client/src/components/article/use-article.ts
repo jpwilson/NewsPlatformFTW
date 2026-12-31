@@ -136,7 +136,9 @@ export function useRecordView(article: ArticleWithSnakeCase | null | undefined) 
   }, [article, trackEvent]);
 
   // Read-through (engaged time, scroll depth): one beacon per article visit.
-  const articleId = article?.id;
+  // Published stories only, by the view route's rule: proofreading a draft is not reading.
+  const status = (article as { status?: string | null } | null | undefined)?.status;
+  const articleId = article && (status === "published" || (status == null && article.published)) ? article.id : undefined;
   useEffect(() => {
     if (!articleId) return;
     return startReadTracking(articleId, window.location.pathname);

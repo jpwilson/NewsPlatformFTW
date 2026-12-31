@@ -178,20 +178,30 @@ export async function replaceArticleImages(sb, articleId, rows, { renumber = fal
   return data || [];
 }
 
+/** Names of the categories among `ids` that exist: Map id -> name. */
+export async function categoryNames(sb, ids) {
+  if (!ids.length) return new Map();
+  const { data, error } = await sb.from("categories").select("id, name").in("id", ids);
+  if (error) throw error;
+  return new Map((data || []).map((c) => [Number(c.id), c.name]));
+}
+
 /**
- * Replace the category links; the first id is primary.
+ * Replace the category links; the first id is primary. Throws when a write fails.
  * @returns {Promise<void>}
  */
 export async function replaceArticleCategories(sb, articleId, categoryIds) {
-  await sb.from("article_categories").delete().eq("article_id", articleId);
+  const { error: deleteError } = await sb.from("article_categories").delete().eq("article_id", articleId);
+  if (deleteError) throw deleteError;
   if (categoryIds.length > 0) {
-    await sb.from("article_categories").insert(
+    const { error } = await sb.from("article_categories").insert(
       categoryIds.map((catId, index) => ({
         article_id: articleId,
         category_id: catId,
         is_primary: index === 0,
       }))
     );
+    if (error) throw error;
   }
 }
 

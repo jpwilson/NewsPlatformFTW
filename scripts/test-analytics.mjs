@@ -310,11 +310,14 @@ section("crawler names");
 {
   // Crawler tokens (api/_lib/crawler-pages.js) become the table's display names.
   const written = (bot) => A.buildEventRow({ headers: {}, body: {} }, { kind: "bot", bot, path: "/", status: 200 }).bot;
-  const names = { GPTBot: "GPTBot (OpenAI)", "OAI-SearchBot": "ChatGPT search", CCBot: "Common Crawl", BraveSearchBot: "Brave Search", "Google-InspectionTool": "Googlebot", yandex: "YandexBot", Facebot: "Facebook preview", Slurp: "Slurp" };
+  const names = { GPTBot: "GPTBot (OpenAI)", "OAI-SearchBot": "ChatGPT search", CCBot: "Common Crawl", BraveSearchBot: "Brave Search", "Google-InspectionTool": "Googlebot", yandex: "YandexBot", "yandex.com/bots": "YandexBot", Pinterest: "Pinterest", Pinterestbot: "Pinterest", redditbot: "Reddit preview", Facebot: "Facebook preview", Slurp: "Slurp" };
   for (const [token, name] of Object.entries(names)) check(`token ${token} is written as "${name}"`, written(token) === name, written(token));
   check("no crawler token becomes \"Other bot\"", CRAWLER_TOKENS.every((t) => A.botDisplayName(t) !== "Other bot"));
   check("display names are kept, never matched again", ["Common Crawl", "ChatGPT (user)", "Google (other)", "Other bot"].every((n) => A.botDisplayName(n) === n && written(n) === n));
   check("Brave's crawler is recognised from its user agent", A.botFromUserAgent("Mozilla/5.0 (compatible; BraveSearchBot/1.0)") === "Brave Search");
+
+  check("a Cubot phone is a person", A.botFromUserAgent("Mozilla/5.0 (Linux; Android 11; CUBOT X50) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36") === null);
+  check("Lighthouse, Vercel's screenshots and unknown bots are not", ["Chrome/130.0 Safari/537.36 Chrome-Lighthouse", "vercel-screenshot/1.0", "SomeBot/2.0"].every((ua) => A.botFromUserAgent(ua) === "Other bot"));
 
   // Rows stored before the names were mapped: counted under the display name, unchanged in the table.
   const before = stub.table("page_events").length;

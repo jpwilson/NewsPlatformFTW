@@ -165,7 +165,7 @@ function buildLlmsTxt(): string {
       `- [${p.h1}](${SITE_URL}${p.path === "/" ? "/" : p.path}): ${stripTags(p.description)}`
     );
   }
-  lines.push(`- [Channel directory](${SITE_URL}/channels): every channel on the platform.`);
+  lines.push(`- [Channel directory](${SITE_URL}/channels): every channel that has published a story.`);
   lines.push(
     `- [Latest stories](${SITE_URL}/latest): every published article, newest first, 50 to a page, as plain HTML links.`
   );

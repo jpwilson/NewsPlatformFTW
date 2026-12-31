@@ -292,6 +292,15 @@ const key = (k) => ({ "x-api-key": k });
   stub.state.missingTables = [];
   check("a category that cannot be attached → 201 with the warning", rc.status === 201 && topicless(rc.json), rc.json);
 
+  // A bad id among good ones: the good ones stay, the first good one is primary, the bad one is named.
+  rc = await api.request("POST", "/api/v1/content/articles", { headers: key(OWNER_KEY), body: plainBody("Partly known", { categoryIds: [987654, 2] }) });
+  const linked = stub.table("article_categories").filter((c) => c.article_id === rc.json?.id);
+  check("unknown id: left out, reported, and never the primary topic", rc.status === 201 && linked.length === 1 && linked[0].category_id === 2 && linked[0].is_primary === true && row("articles", rc.json.id).category === "Tech" && rc.json.warnings.length === 1 && rc.json.warnings[0].reason === "category_not_found" && rc.json.warnings[0].message.includes("987654"), rc.json?.warnings);
+  rc = await api.request("POST", "/api/v1/content/articles", { headers: key(OWNER_KEY), body: plainBody("Null topics", { categoryIds: null }) });
+  check("categoryIds null → like none", rc.status === 201 && topicless(rc.json), rc.json);
+  rc = await api.request("POST", "/api/v1/content/articles", { headers: key(OWNER_KEY), body: plainBody("String topics", { categoryIds: "12" }) });
+  check("categoryIds as a string → 400", rc.status === 400 && rc.json?.code === "validation_failed", rc.json);
+
   let r2 = await api.request("POST", "/api/v1/content/articles", {
     headers: key(OWNER_KEY),
     body: { title: "Legacy payload", content: "x", channelId: 10 },
@@ -423,6 +432,9 @@ section("PATCH /api/v1/content/articles/:id");
   check("foreign channel → 403 channel_forbidden", r.status === 403 && r.json?.code === "channel_forbidden", r.json);
 
   r = await patch(100, { categoryIds: [2] });
+  const linksBefore = JSON.stringify(stub.table("article_categories").filter((c) => c.article_id === 100));
+  const bad = await patch(100, { categoryIds: [1, 987654], title: "Must not be saved" });
+  check("unknown category → 400 and nothing changes", bad.status === 400 && bad.json?.code === "validation_failed" && bad.json.error.includes("987654") && JSON.stringify(stub.table("article_categories").filter((c) => c.article_id === 100)) === linksBefore && row("articles", 100).title !== "Must not be saved", bad.json);
   check("categoryIds replace + primary name", r.status === 200 && row("articles", 100).category === "Tech" && r.json?.categories?.length === 1, r.json?.categories);
   r = await patch(100, { location: "Madrid, Spain", locationLat: 40.4, locationLng: -3.7 });
   check("location", row("articles", 100).location_name === "Madrid, Spain" && row("articles", 100).geom === "SRID=4326;POINT(-3.7 40.4)");

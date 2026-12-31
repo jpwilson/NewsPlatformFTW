@@ -39,14 +39,17 @@ export const LIST_COLUMNS = "id, slug, title, content, category, created_at, pub
 /**
  * Crawler and link-preview user agents. The same tokens appear in the
  * `user-agent` rewrites in vercel.json (articles, channels, topics, …);
- * scripts/check-seo.mjs fails if the lists drift apart.
+ * scripts/check-seo.mjs fails if the lists drift apart. Name the robot, not the
+ * company: people read inside the Pinterest and Yandex apps, whose user agents
+ * say "[Pinterest/iOS]" and "YandexSearch".
  */
 export const CRAWLER_TOKENS = [
   "GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "Claude-User",
   "PerplexityBot", "Perplexity-User", "Google-Extended", "DuckAssistBot", "meta-externalagent",
+  "meta-externalfetcher", "MistralAI-User", "Google-CloudVertexBot",
   "CCBot", "Amazonbot", "Bytespider", "facebookexternalhit", "Facebot", "Twitterbot", "WhatsApp",
-  "LinkedInBot", "Pinterest", "Slackbot", "TelegramBot", "Discordbot", "Applebot", "googlebot",
-  "bingbot", "yandex", "baiduspider", "duckduckbot", "Slurp", "Google-InspectionTool", "GoogleOther",
+  "LinkedInBot", "Pinterestbot", "Pinterest/0.", "redditbot", "Cardyb", "SkypeUriPreview", "Slackbot", "TelegramBot", "Discordbot", "Applebot", "googlebot",
+  "bingbot", "yandex.com/bots", "baiduspider", "duckduckbot", "Slurp", "Google-InspectionTool", "GoogleOther",
   "BraveSearchBot",
 ];
 
@@ -238,6 +241,7 @@ export function itemListJsonLd(articles, { name, url, offset = 0, total, site = 
 }
 
 /** A complete page in the site's static shell. */
+/** `image` is a small square (a channel logo); without one the wide share card is used. */
 function documentHtml({ title, description, canonical, head = "", header, main, image, ld }) {
   const img = image || `${SITE}/og-share.jpg`;
   return `<!DOCTYPE html>
@@ -255,7 +259,7 @@ function documentHtml({ title, description, canonical, head = "", header, main, 
     <meta property="og:description" content="${escapeHtml(description)}" />
     <meta property="og:url" content="${escapeHtml(canonical)}" />
     <meta property="og:image" content="${escapeHtml(img)}" />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="${image ? "summary" : "summary_large_image"}" />
     <meta name="twitter:title" content="${escapeHtml(title)}" />
     <meta name="twitter:description" content="${escapeHtml(description)}" />
     <meta name="twitter:image" content="${escapeHtml(img)}" />
@@ -386,7 +390,7 @@ ${list}
     title: `${name} — NewsPlatform`,
     description,
     canonical,
-    head: `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(name)}" href="${escapeHtml(rss)}" />`,
+    head: `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(name)}" href="${escapeHtml(rss)}" />${articles.length ? "" : `<meta name="robots" content="noindex,follow" />`}`,
     header: SITE_HEADER_HTML,
     main,
     image,

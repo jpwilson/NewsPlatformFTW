@@ -277,12 +277,21 @@ section("crawler user agents (vercel.json and CRAWLER_TOKENS)");
     GoogleOther: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GoogleOther) Chrome/130.0.0.0 Safari/537.36",
     BraveSearchBot: "Mozilla/5.0 (compatible; BraveSearchBot/1.0; +https://search.brave.com/help/brave-search-crawler)",
     googlebot: GOOGLEBOT,
+    Pinterestbot: "Mozilla/5.0 (compatible; Pinterestbot/1.0; +http://www.pinterest.com/bot.html)",
+    "Pinterest/0.": "Pinterest/0.2 (+https://www.pinterest.com/bot.html)",
+    "yandex.com/bots": "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)",
+    redditbot: "Mozilla/5.0 (compatible; redditbot/1.0; +http://www.reddit.com/feedback)",
+    Cardyb: "Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)",
+    SkypeUriPreview: "Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5",
+    "meta-externalfetcher": "meta-externalfetcher/1.1",
+    "MistralAI-User": "Mozilla/5.0 (compatible; MistralAI-User/1.0; +https://docs.mistral.ai/robots)",
   };
   for (const [token, ua] of Object.entries(AGENTS)) {
     check(`${token} is a crawler in every rewrite and in the code`, crawlerName(ua) === token && regexes.length >= 5 && regexes.every((re) => re.test(ua)), crawlerName(ua));
   }
   const person = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
-  check("a person's browser matches neither", crawlerName(person) === null && !regexes.some((re) => re.test(person)));
+  const inApp = ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [Pinterest/iOS]", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36 YandexSearch/24.1"];
+  check("a person's browser matches neither, nor do the Pinterest and Yandex apps", [person, ...inApp].every((ua) => crawlerName(ua) === null && !regexes.some((re) => re.test(ua))));
 }
 
 section("channel pages for crawlers (api/prerender-article.js)");
@@ -313,6 +322,13 @@ section("channel pages for crawlers (api/prerender-article.js)");
   check("a channel with no description gets a generated one", r.statusCode === 200 && r.body.includes('content="Latest articles from Empty Desk on NewsPlatform."'));
   r = await prerenderGet("/channels/999", GOOGLEBOT);
   check("missing channel → 404, not cached", r.statusCode === 404 && /no-store/.test(r.headers["cache-control"] || ""), r.statusCode);
+  check("large share card without a logo; an empty channel is noindex, one with stories is not", /twitter:card" content="summary_large_image"/.test(html) && !/noindex/.test(html));
+  stub.db.articles = stub.table("articles").filter((a) => a.channel_id !== 20);
+  r = await prerenderGet("/channels/20", GOOGLEBOT);
+  check("a channel with no stories → noindex,follow", r.statusCode === 200 && r.body.includes('<meta name="robots" content="noindex,follow" />'));
+  stub.state.failNext = { table: "channels", method: "GET" };
+  r = await prerenderGet("/channels/10", GOOGLEBOT);
+  check("database failure → 503 with Retry-After, not cached, never 404", r.statusCode === 503 && r.headers["retry-after"] === "120" && /no-store/.test(r.headers["cache-control"]), r.statusCode);
   process.env.NODE_ENV = "production";
   r = await prerenderGet("/channels/10", "Mozilla/5.0 (a person)");
   check("a person in production → 404 (vercel.json gives people the SPA)", r.statusCode === 404);
