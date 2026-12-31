@@ -1,7 +1,7 @@
 /**
  * Single source of truth for NewsPlatform's public marketing pages.
  *
- * This module imports only ./site (itself import-free) on purpose: it is consumed both by the React
+ * This module imports only ./site and ./plan-text (which reads shared/plans.js) on purpose: it is consumed both by the React
  * app (client/src/pages/marketing-page.tsx) and by the build-time prerenderer
  * (scripts/prerender.ts, run with tsx after `vite build`). Both render the
  * exact same HTML, so crawlers and humans see identical content.
@@ -11,6 +11,8 @@
  */
 
 import { SITE_URL, ONE_LINER, FOOTER_LINKS } from "./site";
+import { PLANS } from "../../../shared/plans.js";
+import { API_PLANS, FREE_ALLOWANCE, FREE_LIMITS, LIMITS_DATE, PRICING_LINK } from "./plan-text";
 export { SITE_URL };
 export const LAST_UPDATED = "December 2026";
 export const LAST_UPDATED_ISO = "2026-12-31";
@@ -61,6 +63,9 @@ export interface MarketingPage {
 
 export { FOOTER_LINKS, ONE_LINER };
 
+/** "Cost to publish" in the comparison tables. */
+const COST_TO_PUBLISH = `Free for ${FREE_ALLOWANCE}; paid plans from $${PLANS.pro.price.week} a week for more (limits start ${LIMITS_DATE})`;
+
 const CATEGORIES =
   "Politics, Business, Tech, AI, Science, Sports, Culture, Lifestyle, Education, Environment, Opinion and Law";
 
@@ -71,7 +76,7 @@ const home: MarketingPage = {
   navLabel: "Home",
   title: "NewsPlatform — Independent news publishing platform",
   description:
-    "NewsPlatform is a free independent news publishing platform. Writers and newsrooms run their own channels, readers follow the channels they trust and get the day's top stories.",
+    "NewsPlatform is an independent news publishing platform, free to start. Writers and newsrooms run their own channels, readers follow the channels they trust and get the day's top stories.",
   h1: "NewsPlatform — an independent news publishing platform",
   kicker: "What is NewsPlatform?",
   lead: ONE_LINER,
@@ -83,7 +88,7 @@ const home: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Readers</strong> who want the day's stories from independent writers and smaller newsrooms in one place, in a newest-first story list with no per-reader personalisation.",
-            "<strong>Independent writers and journalists</strong> who want a free place to publish articles under their own channel, with a proper rich-text editor and a public URL for every story.",
+            "<strong>Independent writers and journalists</strong> who want a place to publish articles under their own channel, free to start, with a proper rich-text editor and a public URL for every story.",
             "<strong>Small newsrooms, newsletters and organisations</strong> that want a branded channel and a read/write API they can publish into programmatically.",
             "<strong>Developers and AI tools</strong> that need a public, read-only JSON feed of recent articles.",
           ],
@@ -103,7 +108,7 @@ const home: MarketingPage = {
             "<strong>Follow channels.</strong> Subscribe to a channel to keep track of a writer and to grow their public subscriber count.",
             "<strong>Publish your own articles.</strong> Create a free account, create a channel, and write with a rich-text editor that supports headings, lists, links, tables, images with captions, charts and location tags.",
             "<strong>Subscribe by RSS.</strong> The whole site has a feed at <a href=\"/rss.xml\">/rss.xml</a>, and every channel has its own feed at <code>/channels/&lt;id&gt;/rss.xml</code>.",
-            "<strong>Use the Content API.</strong> A public read-only endpoint returns recent articles as JSON; an authenticated write API lets you publish into channels you own. See the <a href=\"/api-docs\">Content API docs</a>.",
+            `<strong>Use the Content API.</strong> A public read-only endpoint returns recent articles as JSON; an authenticated write API lets you publish into channels you own. ${API_PLANS}. See the <a href="/api-docs">Content API docs</a>.`,
           ],
         },
       ],
@@ -133,8 +138,8 @@ const home: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Newest first, the same for everyone.</strong> The homepage lists stories from channels we have reviewed, with the newest at the top. Subscriber numbers play no part, and promotional posts are left off.",
-            "<strong>Free to publish.</strong> There is no subscription fee and no upfront cost to create a channel or publish articles.",
-            "<strong>Channels, not single-author blogs.</strong> One account can run several channels, and a channel can represent a person, a newsroom or a topic desk.",
+            `<strong>Free to start.</strong> There is no upfront cost to create a channel and publish articles. ${FREE_LIMITS} Paid plans are on the ${PRICING_LINK} page.`,
+            "<strong>Channels, not single-author blogs.</strong> One account can run several channels (how many depends on the plan), and a channel can represent a person, a newsroom or a topic desk.",
             "<strong>Built to be read by machines too.</strong> Article pages are prerendered for crawlers with NewsArticle structured data, and there is a public JSON API and RSS.",
             "<strong>Clearly labelled sponsorship.</strong> The only advertising is labelled sponsored placements, described on the <a href=\"/advertise\">Advertise</a> page. No pop-ups, no autoplay audio, no interstitials.",
           ],
@@ -162,7 +167,7 @@ const home: MarketingPage = {
   faq: [
     {
       q: "Is NewsPlatform free?",
-      a: "Yes. Reading is free and no account is required. Creating an account, creating a channel and publishing articles are also free — there are no subscription fees or upfront costs for writers.",
+      a: `Reading is free and no account is required. Creating an account, creating a channel and publishing are free to start. ${FREE_LIMITS} The Pro and Agency plans allow more channels and unlimited articles: see ${PRICING_LINK}.`,
     },
     {
       q: "Is NewsPlatform a news aggregator?",
@@ -215,12 +220,12 @@ const about: MarketingPage = {
         { t: "h3", text: "Independent writers and journalists" },
         {
           t: "p",
-          text: 'If you write and want somewhere to publish that is free, gives every article a clean public URL, and puts your work in front of readers who are already on the site, you can create a channel in a couple of minutes. See <a href="/for-writers">Publishing on NewsPlatform</a>.',
+          text: 'If you write and want somewhere to publish that is free to start, gives every article a clean public URL, and puts your work in front of readers who are already on the site, you can create a channel in a couple of minutes. See <a href="/for-writers">Publishing on NewsPlatform</a>.',
         },
         { t: "h3", text: "Small newsrooms and organisations" },
         {
           t: "p",
-          text: 'A channel can represent an organisation rather than a person, with its own logo, description and subscriber list. Organisations publishing at volume can use the authenticated write endpoints in the <a href="/api-docs">Content API</a> instead of the web editor.',
+          text: `A channel can represent an organisation rather than a person, with its own logo, description and subscriber list. Organisations publishing at volume can use the authenticated write endpoints in the <a href="/api-docs">Content API</a> instead of the web editor. ${API_PLANS}.`,
         },
       ],
     },
@@ -246,7 +251,7 @@ const about: MarketingPage = {
       blocks: [
         {
           t: "p",
-          text: 'Publishing and reading are free. The platform sells clearly labelled sponsorship placements — a sponsored homepage lead story and channel sponsorships — which are listed with their prices on the <a href="/advertise">Advertise</a> page. Sponsored items are always labelled as such. There are no pop-ups, autoplay audio or takeover interstitials.',
+          text: `Reading is free, and publishing is free to start. Paid plans for people who publish more are on the ${PRICING_LINK} page. The platform also sells clearly labelled sponsorship placements — a sponsored homepage lead story and channel sponsorships — which are listed with their prices on the <a href="/advertise">Advertise</a> page. Sponsored items are always labelled as such. There are no pop-ups, autoplay audio or takeover interstitials.`,
         },
         {
           t: "p",
@@ -333,7 +338,7 @@ const howItWorks: MarketingPage = {
         { t: "h3", text: "1. Create a free account" },
         {
           t: "p",
-          text: 'Sign up at <a href="/auth">newsplatform.org/auth</a> with an email and password or with Google. There is no subscription fee and no upfront cost.',
+          text: `Sign up at <a href="/auth">newsplatform.org/auth</a> with an email and password or with Google. There is no upfront cost: you start on the Free plan (see ${PRICING_LINK}).`,
         },
         { t: "h3", text: "2. Create your channel" },
         {
@@ -397,7 +402,7 @@ const howItWorks: MarketingPage = {
       blocks: [
         {
           t: "p",
-          text: 'Developers and organisations can read recent articles from a public, key-free JSON endpoint, and publish into channels they own using an API key. Keys are generated from your profile, shown once, stored as SHA-256 hashes and revocable at any time. Full reference: <a href="/api-docs">Content API documentation</a>.',
+          text: `Developers and organisations can read recent articles from a public, key-free JSON endpoint, and publish into channels they own using an API key. ${API_PLANS}; the read-only endpoint stays open to everyone. Keys are generated from your profile, shown once, stored as SHA-256 hashes and revocable at any time. Full reference: <a href="/api-docs">Content API documentation</a>.`,
         },
       ],
     },
@@ -407,12 +412,12 @@ const howItWorks: MarketingPage = {
 const forWriters: MarketingPage = {
   path: "/for-writers",
   navLabel: "For writers",
-  title: "Publishing on NewsPlatform — a free home for independent writers",
+  title: "Publishing on NewsPlatform — a home for independent writers",
   description:
-    "NewsPlatform is a free publishing platform for independent journalists and small newsrooms: your own channel, a rich editor, permanent article URLs, RSS, and a publishing API.",
+    "NewsPlatform is a publishing platform for independent journalists and small newsrooms, free to start: your own channel, a rich editor, permanent article URLs and RSS.",
   h1: "Publishing on NewsPlatform",
   kicker: "For writers",
-  lead: "NewsPlatform is a free publishing platform for independent journalists, bloggers and small newsrooms: you run a channel, you publish articles, and each one gets a permanent page, a place in its topic section and a listing in site search, RSS and the sitemap.",
+  lead: "NewsPlatform is a publishing platform for independent journalists, bloggers and small newsrooms, free to start: you run a channel, you publish articles, and each one gets a permanent page, a place in its topic section and a listing in site search, RSS and the sitemap.",
   trail: [],
   sections: [
     {
@@ -421,12 +426,12 @@ const forWriters: MarketingPage = {
         {
           t: "ul",
           items: [
-            "<strong>Your own channel.</strong> A named, described, branded page with a profile image, banner, category focus and public subscriber count. One account can run more than one channel.",
+            `<strong>Your own channel.</strong> A named, described, branded page with a profile image, banner, category focus and public subscriber count. The Pro plan has room for ${PLANS.pro.channels} channels, Agency for ${PLANS.agency.channels}.`,
             "<strong>A real editor.</strong> Headings, bold and italic, bullet and numbered lists, links, tables, images with captions, charts, pull quotes and callout boxes.",
             "<strong>Clean, permanent URLs.</strong> Every article lives at <code>/articles/&lt;id&gt;/&lt;slug&gt;</code> and keeps working after edits.",
             "<strong>A reviewed homepage.</strong> The homepage lists stories from channels we have reviewed, newest first, with no personalised recommender. Promotional posts are left off.",
             "<strong>Distribution plumbing.</strong> Site-wide and per-channel RSS, an XML sitemap, and prerendered article HTML with <code>NewsArticle</code> structured data so search engines and AI assistants can read your work without running JavaScript.",
-            "<strong>An API.</strong> Publish programmatically with an API key if you already have a CMS or a pipeline — see the <a href=\"/api-docs\">Content API docs</a>.",
+            `<strong>An API.</strong> Publish programmatically with an API key if you already have a CMS or a pipeline — see the <a href="/api-docs">Content API docs</a>. ${API_PLANS}.`,
             "<strong>Full control.</strong> Edit, unpublish or delete anything, whenever you want, and manage your subscriber list.",
           ],
         },
@@ -437,7 +442,7 @@ const forWriters: MarketingPage = {
       blocks: [
         {
           t: "p",
-          text: "Nothing. Creating an account, creating channels and publishing articles are free. There is no subscription fee, no upfront cost and no cut taken from you — because NewsPlatform does not currently handle reader payments at all.",
+          text: `Nothing to start. ${FREE_LIMITS} The Pro and Agency plans allow more channels, unlimited articles and publishing through the API; prices and free trials are on the ${PRICING_LINK} page. No cut is taken from you on any plan, because NewsPlatform does not currently handle reader payments at all.`,
         },
       ],
     },
@@ -501,7 +506,7 @@ const faq: MarketingPage = {
     "Answers to common questions about NewsPlatform: what it is, whether it is free, how channels and subscriptions work, how to publish, the API, RSS, advertising and moderation.",
   h1: "NewsPlatform FAQ",
   kicker: "FAQ",
-  lead: "Answers to the questions people ask most often about NewsPlatform, the free independent news publishing platform where writers run their own channels.",
+  lead: "Answers to the questions people ask most often about NewsPlatform, the independent news publishing platform where writers run their own channels.",
   trail: [],
   sections: [],
   faq: [
@@ -515,7 +520,7 @@ const faq: MarketingPage = {
     },
     {
       q: "Is NewsPlatform free?",
-      a: "Yes. Reading is free and does not require an account. Creating an account, creating a channel and publishing articles are also free: there are no subscription fees and no upfront costs for writers.",
+      a: `Reading is free and does not require an account, and subscribing to channels is free too. Creating an account, creating a channel and publishing are free to start. ${FREE_LIMITS} The Pro and Agency plans allow more channels and unlimited articles: see ${PRICING_LINK}.`,
     },
     {
       q: "Do I need an account to read articles?",
@@ -547,7 +552,7 @@ const faq: MarketingPage = {
     },
     {
       q: "Does NewsPlatform have an API?",
-      a: 'Yes. There is a public, key-free read-only endpoint that returns recent published articles as JSON, and an authenticated write API that lets you create articles in channels you own. API keys are generated from your profile, shown once, stored as SHA-256 hashes and can be revoked at any time. See the <a href="/api-docs">Content API documentation</a>.',
+      a: `Yes. There is a public, key-free read-only endpoint that returns recent published articles as JSON, and an authenticated write API that lets you create articles in channels you own. ${API_PLANS}. API keys are generated from your profile, shown once, stored as SHA-256 hashes and can be revoked at any time. See the <a href="/api-docs">Content API documentation</a>.`,
     },
     {
       q: "Can AI assistants and search engines read NewsPlatform?",
@@ -584,7 +589,7 @@ const compareHub: MarketingPage = {
     "How NewsPlatform compares with Substack, Medium, Ghost and Ground News: what each one is built for, where each is stronger, and which to pick for your situation.",
   h1: "NewsPlatform compared to other platforms",
   kicker: "Comparisons",
-  lead: "NewsPlatform is a free independent news publishing platform with channels, topic sections and a newest-first homepage of reviewed channels. This page summarises how it differs from the tools writers most often weigh it against, and links to a detailed comparison for each.",
+  lead: "NewsPlatform is an independent news publishing platform, free to start, with channels, topic sections and a newest-first homepage of reviewed channels. This page summarises how it differs from the tools writers most often weigh it against, and links to a detailed comparison for each.",
   dated: true,
   trail: [],
   sections: [
@@ -667,10 +672,10 @@ const vsSubstack: MarketingPage = {
   navLabel: "vs Substack",
   title: "NewsPlatform vs Substack — which should you publish on?",
   description:
-    "An honest comparison of NewsPlatform and Substack for independent writers: free open publishing with channels versus paid email newsletters, and where each one is the better choice.",
+    "An honest comparison of NewsPlatform and Substack for independent writers: open publishing with channels versus paid email newsletters, and where each one is the better choice.",
   h1: "NewsPlatform vs Substack",
   kicker: "Comparison",
-  lead: "NewsPlatform and Substack are both places an independent writer can publish, but they are shaped differently: NewsPlatform is a free, open news site where you run a channel alongside other publishers, and Substack is a newsletter platform built around email and paid subscriptions.",
+  lead: "NewsPlatform and Substack are both places an independent writer can publish, but they are shaped differently: NewsPlatform is an open news site, free to read and free to start on, where you run a channel alongside other publishers, and Substack is a newsletter platform built around email and paid subscriptions.",
   dated: true,
   trail: [{ name: "Compare", path: "/compare" }],
   sections: [
@@ -681,7 +686,7 @@ const vsSubstack: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Choose Substack</strong> if your plan is to build an email list and charge readers for it. That is what it is built for, and NewsPlatform cannot do it at all.",
-            "<strong>Choose NewsPlatform</strong> if you want your articles to be read on the open web for free, to sit on a shared news site rather than in an inbox, and to be indexed and citable.",
+            "<strong>Choose NewsPlatform</strong> if you want your articles to be free to read on the open web, to sit on a shared news site rather than in an inbox, and to be indexed and citable.",
             "<strong>Both</strong> is a reasonable answer: publish the article on NewsPlatform and send the newsletter from Substack.",
           ],
         },
@@ -701,7 +706,7 @@ const vsSubstack: MarketingPage = {
             ],
             [
               "Cost to publish",
-              "Free. No subscription fee, no upfront cost",
+              COST_TO_PUBLISH,
               "Free to start; Substack's published pricing takes a percentage of paid-subscription revenue",
             ],
             [
@@ -753,7 +758,7 @@ const vsSubstack: MarketingPage = {
             "<strong>Open by default.</strong> Every article is a free, public web page. Nothing sits behind an email signup or a paywall.",
             "<strong>A shared news site.</strong> Your article is listed in its topic section, in site search and on the Latest page next to everyone else's. Stories from reviewed channels also run on the homepage. On Substack, a new publication starts with an audience of zero and has to be marketed.",
             "<strong>News-shaped.</strong> Channels, categories like Politics, Tech and Science, location tags on stories, and a newest-first story list — the site is organised like a news site, not like a mailing list.",
-            "<strong>Free with no revenue cut,</strong> because there is no revenue to cut.",
+            "<strong>No revenue cut on any plan,</strong> because there is no revenue to cut.",
             "<strong>Built for machine readers.</strong> Prerendered article HTML with structured data, a complete sitemap, RSS and a public read-only JSON API.",
           ],
         },
@@ -767,7 +772,7 @@ const vsSubstack: MarketingPage = {
           items: [
             "<strong>A reporter who wants their work found and cited:</strong> NewsPlatform.",
             "<strong>A writer building a paid subscriber business:</strong> Substack.",
-            "<strong>A small newsroom that wants a branded channel and an API to publish into:</strong> NewsPlatform.",
+            "<strong>A small newsroom that wants a branded channel and an API to publish into:</strong> NewsPlatform (the API is part of the Pro and Agency plans).",
             "<strong>A writer whose readers live in their inbox:</strong> Substack.",
           ],
         },
@@ -785,10 +790,10 @@ const vsMedium: MarketingPage = {
   navLabel: "vs Medium",
   title: "NewsPlatform vs Medium — where should you publish?",
   description:
-    "A fair comparison of NewsPlatform and Medium for writers: a free news publishing platform with channels and a newest-first feed versus a large general-interest writing platform.",
+    "A fair comparison of NewsPlatform and Medium for writers: a news publishing platform with channels and a newest-first feed versus a large general-interest writing platform.",
   h1: "NewsPlatform vs Medium",
   kicker: "Comparison",
-  lead: "NewsPlatform and Medium both let you publish articles on someone else's site for free, but Medium is a large general-interest writing platform with a reader membership programme, while NewsPlatform is a news site where each writer runs a channel.",
+  lead: "NewsPlatform and Medium both let you start publishing articles on someone else's site for free, but Medium is a large general-interest writing platform with a reader membership programme, while NewsPlatform is a news site where each writer runs a channel.",
   dated: true,
   trail: [{ name: "Compare", path: "/compare" }],
   sections: [
@@ -816,7 +821,7 @@ const vsMedium: MarketingPage = {
               "A news publishing platform: channels, categories, newest-first front page",
               "A general-interest writing and reading platform with publications and topic tags",
             ],
-            ["Cost to publish", "Free", "Free"],
+            ["Cost to publish", COST_TO_PUBLISH, "Free"],
             [
               "Reader access",
               "Every article is free and public, no account needed",
@@ -834,7 +839,7 @@ const vsMedium: MarketingPage = {
             ],
             [
               "Distribution plumbing",
-              "Site and per-channel RSS, XML sitemap, public read-only JSON API, authenticated write API",
+              "Site and per-channel RSS, XML sitemap, public read-only JSON API, authenticated write API (Pro and Agency plans)",
               "RSS feeds and an established recommendation system",
             ],
             [
@@ -865,7 +870,7 @@ const vsMedium: MarketingPage = {
           items: [
             "<strong>Nothing is member-only.</strong> Every NewsPlatform article is free to read without an account.",
             "<strong>Time orders the story lists.</strong> A new article reaches the Latest page and its topic section within minutes, rather than waiting to be recommended. The homepage uses the same newest-first order for channels we have reviewed.",
-            "<strong>Channels are first-class.</strong> Your channel has a description, imagery, a category focus and a public subscriber count, and one account can run several.",
+            "<strong>Channels are first-class.</strong> Your channel has a description, imagery, a category focus and a public subscriber count, and one account can run several, depending on the plan.",
             "<strong>News structure.</strong> Category sections like Politics, Business, Tech, Science and Environment, plus optional location tags on stories.",
             "<strong>Machine-friendly by design.</strong> Prerendered article HTML with NewsArticle structured data, a full sitemap, RSS and a public JSON API for recent stories.",
           ],
@@ -898,10 +903,10 @@ const vsGhost: MarketingPage = {
   navLabel: "vs Ghost",
   title: "NewsPlatform vs Ghost — hosted channel or your own site?",
   description:
-    "Comparing NewsPlatform and Ghost for independent publishers: join a free shared news platform, or run open-source publishing software on your own domain with memberships and email.",
+    "Comparing NewsPlatform and Ghost for independent publishers: join a shared news platform that is free to start on, or run open-source publishing software on your own domain with memberships and email.",
   h1: "NewsPlatform vs Ghost",
   kicker: "Comparison",
-  lead: "NewsPlatform and Ghost answer different questions. Ghost is open-source publishing software you run on your own domain — self-hosted or on their paid managed hosting. NewsPlatform is a free, hosted news platform you join, where your channel sits beside other publishers'.",
+  lead: "NewsPlatform and Ghost answer different questions. Ghost is open-source publishing software you run on your own domain — self-hosted or on their paid managed hosting. NewsPlatform is a hosted news platform you join, free to start, where your channel sits beside other publishers'.",
   dated: true,
   trail: [{ name: "Compare", path: "/compare" }],
   sections: [
@@ -912,7 +917,7 @@ const vsGhost: MarketingPage = {
           t: "ul",
           items: [
             "<strong>Choose Ghost</strong> if you want to own the site: your domain, your theme, your subscriber list, memberships and email, and you are willing to host it or pay for hosting.",
-            "<strong>Choose NewsPlatform</strong> if you want to publish today, for free, onto a site that already has a front page, categories and readers, without running infrastructure.",
+            "<strong>Choose NewsPlatform</strong> if you want to start publishing today, for free, onto a site that already has a front page, categories and readers, without running infrastructure.",
           ],
         },
       ],
@@ -931,7 +936,7 @@ const vsGhost: MarketingPage = {
             ],
             [
               "Cost",
-              "Free to publish; no hosting to pay for",
+              `${COST_TO_PUBLISH}; no hosting to pay for`,
               "The software is free; self-hosting costs you a server, and Ghost's managed hosting is a paid subscription (see their pricing page)",
             ],
             [
@@ -980,7 +985,7 @@ const vsGhost: MarketingPage = {
         {
           t: "ul",
           items: [
-            "<strong>Zero setup and zero cost.</strong> No server, no theme, no DNS, no monthly bill. Create a channel and publish.",
+            "<strong>Zero setup, and free to start.</strong> No server, no theme, no DNS. Create a channel and publish.",
             "<strong>You are not starting from an empty room.</strong> Articles go straight into category sections, site search and the Latest page, where readers already are.",
             "<strong>No maintenance.</strong> Updates, hosting, images, search-engine plumbing and crawler prerendering are handled for you.",
             "<strong>Collective discovery.</strong> A channel directory, newest-first feed and public API that cover every writer on the platform, not just your own site.",
@@ -1043,11 +1048,11 @@ const alternatives: MarketingPage = {
       blocks: [
         {
           t: "p",
-          text: "<strong>Best for:</strong> publishing news articles free on an open, indexable site without running anything yourself.",
+          text: "<strong>Best for:</strong> publishing news articles on an open, indexable site, free to start, without running anything yourself.",
         },
         {
           t: "p",
-          text: 'NewsPlatform gives each writer a channel — name, description, imagery, category focus, public subscriber count — and puts every published article on the Latest page, in its category section, in the site RSS feed and in the XML sitemap. Stories from channels we have reviewed also run on the newest-first homepage. Articles are prerendered as plain HTML with <code>NewsArticle</code> structured data, so search engines and AI assistants can read them without running JavaScript. There is a public read-only JSON API for recent stories and an authenticated write API for publishing programmatically. It is free, with no revenue cut.',
+          text: `NewsPlatform gives each writer a channel — name, description, imagery, category focus, public subscriber count — and puts every published article on the Latest page, in its category section, in the site RSS feed and in the XML sitemap. Stories from channels we have reviewed also run on the newest-first homepage. Articles are prerendered as plain HTML with <code>NewsArticle</code> structured data, so search engines and AI assistants can read them without running JavaScript. There is a public read-only JSON API for recent stories and an authenticated write API for publishing programmatically (Pro and Agency plans). Cost: ${COST_TO_PUBLISH}, with no revenue cut.`,
         },
         {
           t: "p",
@@ -1133,7 +1138,7 @@ const alternatives: MarketingPage = {
           t: "table",
           head: ["Platform", "Cost to publish", "Charge readers", "Own domain", "Built-in audience"],
           rows: [
-            ["NewsPlatform", "Free", "No", "No", "Latest page, topic sections and channel directory"],
+            ["NewsPlatform", COST_TO_PUBLISH, "No", "No", "Latest page, topic sections and channel directory"],
             ["Substack", "Free to start; cut of paid revenue", "Yes", "Yes", "Recommendation network and app"],
             ["Ghost", "Hosting or managed plan", "Yes", "Yes", "None"],
             ["Medium", "Free", "Via membership programme", "No", "Large general readership"],
@@ -1355,13 +1360,24 @@ const WEB_APPLICATION = {
     "Site-wide and per-channel RSS feeds",
     "Public read-only JSON API for recent articles",
   ],
-  // Publishing and reading are free — stated on /for-writers and /faq.
-  offers: {
+  // The plans and monthly prices of /pricing.
+  offers: Object.values(PLANS).map((plan) => ({
     "@type": "Offer",
-    price: "0",
+    name: plan.name,
+    description: `${plan.channels} ${plan.channels === 1 ? "channel" : "channels"}, ${plan.articles ?? "unlimited"} published articles. Limits start ${LIMITS_DATE}.`,
+    url: `${SITE_URL}/pricing`,
+    price: String(plan.price.month),
     priceCurrency: "USD",
+    ...(plan.price.month > 0 && {
+      priceSpecification: {
+        "@type": "UnitPriceSpecification",
+        price: String(plan.price.month),
+        priceCurrency: "USD",
+        unitCode: "MON",
+      },
+    }),
     availability: "https://schema.org/InStock",
-  },
+  })),
   publisher: { "@id": `${SITE_URL}/#organization` },
 };
 
