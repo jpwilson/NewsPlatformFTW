@@ -20,7 +20,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
-import "../lib/oauth-debug";
 import { usePostHog } from "@/lib/posthog";
 
 // Schema for login
@@ -114,7 +113,6 @@ export default function AuthPage() {
     try {
       // Add debug logs to see what's happening
       console.log("Initiating Google sign-in from:", window.location.origin);
-      console.log("Full URL:", window.location.href);
 
       // Use a consistent path for both environments
       const redirectTo = `${window.location.origin}/auth-callback`;
@@ -138,7 +136,7 @@ export default function AuthPage() {
         console.error("Error signing in with Google:", error);
         setError(error.message);
       } else {
-        console.log("OAuth initiated successfully:", data);
+        console.log("OAuth initiated successfully");
       }
     } catch (err) {
       console.error("Unexpected error during Google sign-in:", err);
