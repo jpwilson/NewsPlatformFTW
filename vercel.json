@@ -356,6 +356,10 @@
       "destination": "/advertise/index.html"
     },
     {
+      "source": "/pricing",
+      "destination": "/pricing/index.html"
+    },
+    {
       "source": "/topics",
       "destination": "/app.html"
     },

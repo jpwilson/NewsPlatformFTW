@@ -23,9 +23,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
 import Advertise from "@/pages/advertise-page";
 import ApiDocs from "@/pages/api-docs-page";
+import Pricing from "@/pages/pricing-page";
 import Privacy from "@/pages/privacy-page";
 import Terms from "@/pages/terms-page";
-const PAGES = { "/advertise": Advertise, "/api-docs": ApiDocs, "/privacy": Privacy, "/terms": Terms };
+const PAGES = { "/advertise": Advertise, "/api-docs": ApiDocs, "/pricing": Pricing, "/privacy": Privacy, "/terms": Terms };
 export function renderAppPage(path) {
   if (!PAGES[path]) throw new Error("render-app-page: no component for " + path);
   return renderToStaticMarkup(createElement(Router, { ssrPath: path }, createElement(PAGES[path])));

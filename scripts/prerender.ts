@@ -7,7 +7,7 @@
  * every crawler, including the AI fetchers that do not run JavaScript, gets
  * the content without any user-agent sniffing. The React app boots on top of
  * the same markup and takes over. The app pages in
- * client/src/content/app-pages.ts (/advertise, /terms, /privacy, /api) get the
+ * client/src/content/app-pages.ts (/advertise, /pricing, /terms, /privacy, /api-docs) get the
  * same treatment, rendered from their own React components.
  *
  * Also emits: app.html (the plain SPA shell the catch-all rewrite serves),
@@ -31,6 +31,8 @@ import {
   stripTags,
   type MarketingPage,
 } from "../client/src/content/marketing";
+import { API_PLANS, FREE_LIMITS } from "../client/src/content/plan-text";
+import { PLANS } from "../shared/plans.js";
 import { APP_PAGES, appPageJsonLd, type AppPage } from "../client/src/content/app-pages";
 import { renderFooterHtml, renderHeaderHtml, renderShellHtml } from "../client/src/content/shell";
 import { loadAppPageRenderer } from "./lib/render-app-page.mjs";
@@ -50,7 +52,7 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Public pages that stay client-rendered but belong in the sitemap. */
-const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api-docs", "/advertise", "/privacy", "/terms"];
+const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api-docs", "/pricing", "/advertise", "/privacy", "/terms"];
 
 function headTagsFor(page: Pick<MarketingPage, "path" | "title" | "description">, ld: unknown): string {
   const url = `${SITE_URL}${page.path === "/" ? "/" : page.path}`;
@@ -142,7 +144,12 @@ function buildLlmsTxt(): string {
   lines.push("- Site: " + SITE_URL + "/");
   lines.push("- Reading is free and requires no account.");
   lines.push(
-    "- Creating an account, creating a channel and publishing articles are free. There are no subscription fees for writers."
+    `- Creating an account, creating a channel and publishing are free to start. ${FREE_LIMITS}`
+  );
+  lines.push(
+    `- Paid plans: ${[PLANS.pro, PLANS.agency]
+      .map((p) => `${p.name} ($${p.price.week} a week, $${p.price.month} a month or $${p.price.year} a year; ${p.channels} channels, unlimited articles)`)
+      .join(" and ")}. ${API_PLANS}. See ${SITE_URL}/pricing.`
   );
   lines.push(
     "- There are no paid reader subscriptions, no paywall and no revenue share for writers."
@@ -173,8 +180,9 @@ function buildLlmsTxt(): string {
     `- [Topics](${SITE_URL}/topics): every topic with its stories (${SITE_URL}/topics/<topic>, for example ${SITE_URL}/topics/technology), newest first, as plain HTML links.`
   );
   lines.push(
-    `- [Content API documentation](${SITE_URL}/api-docs): public read-only JSON endpoint for recent articles, plus an authenticated write API.`
+    `- [Content API documentation](${SITE_URL}/api-docs): public read-only JSON endpoint for recent articles, plus an authenticated write API. ${API_PLANS}.`
   );
+  lines.push(`- [Pricing](${SITE_URL}/pricing): the Free, Pro and Agency plans, what each includes, and free trials.`);
   lines.push(`- [Advertise](${SITE_URL}/advertise): sponsorship placements and published rates.`);
   lines.push("");
   lines.push("## Feeds");
