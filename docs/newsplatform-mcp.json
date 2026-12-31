@@ -24,20 +24,7 @@
           },
           "category": {
             "type": "string",
-            "description": "Filter by article category",
-            "enum": [
-              "Politics",
-              "Technology",
-              "Business",
-              "Science",
-              "Culture",
-              "Sports",
-              "Environment",
-              "Health",
-              "Education",
-              "World",
-              "Opinion"
-            ]
+            "description": "Filter by topic: a topic slug (technology, business-finance) or a category name (Technology, Business & Finance); sub-topics included. Topics are listed at https://www.newsplatform.org/topics."
           }
         }
       },
@@ -65,7 +52,7 @@
       "arguments": [
         {
           "name": "category",
-          "description": "Optional: Filter by category (Politics, Technology, Business, etc.)",
+          "description": "Optional: filter by topic slug or category name (technology, Business & Finance, …); sub-topics included.",
           "required": false
         },
         {

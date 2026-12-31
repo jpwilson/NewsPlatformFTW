@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { useAuth } from "./use-auth";
-import { useQuery } from "@tanstack/react-query";
+import { useMyChannels } from "./use-my-channels";
 import { Channel } from "@shared/schema";
 
 type SelectedChannelContextType = {
@@ -29,11 +29,7 @@ export function SelectedChannelProvider({ children }: { children: ReactNode }) {
   >(undefined);
 
   // Get user's channels
-  const { data: userChannels } = useQuery<Channel[]>({
-    queryKey: ["/api/channels"],
-    select: (channels) => channels?.filter((c) => c.userId === user?.id) || [],
-    enabled: !!user,
-  });
+  const { data: userChannels } = useMyChannels();
 
   // Get the selected channel object
   const selectedChannel = userChannels?.find((c) => c.id === selectedChannelId);
@@ -46,7 +42,6 @@ export function SelectedChannelProvider({ children }: { children: ReactNode }) {
       const parsedId = Number(storedId);
       // Only set if we have a valid numeric ID
       if (!isNaN(parsedId)) {
-        console.log("Restoring selected channel from localStorage:", parsedId);
         setSelectedChannelId(parsedId);
       }
     }
@@ -55,10 +50,6 @@ export function SelectedChannelProvider({ children }: { children: ReactNode }) {
   // When channels are loaded and there's no selected channel yet, default to first one
   useEffect(() => {
     if (userChannels?.length && selectedChannelId === undefined) {
-      console.log(
-        "Setting default channel to first available:",
-        userChannels[0].id
-      );
       setSelectedChannelId(userChannels[0].id);
     }
   }, [userChannels, selectedChannelId]);
@@ -72,7 +63,6 @@ export function SelectedChannelProvider({ children }: { children: ReactNode }) {
 
   // When selected channel changes, store it in localStorage
   const handleSetSelectedChannelId = (id: number | undefined) => {
-    console.log("Setting selected channel ID:", id);
     setSelectedChannelId(id);
 
     if (id !== undefined) {
@@ -80,11 +70,6 @@ export function SelectedChannelProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Log for debugging
-  useEffect(() => {
-    console.log("Selected channel context - ID:", selectedChannelId);
-    console.log("Selected channel context - Channel:", selectedChannel);
-  }, [selectedChannelId, selectedChannel]);
 
   return (
     <SelectedChannelContext.Provider

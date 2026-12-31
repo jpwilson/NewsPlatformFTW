@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Redirect, useLocation } from "wouter";
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useMyChannels } from "@/hooks/use-my-channels";
 import { useSelectedChannel } from "@/hooks/use-selected-channel";
 import { apiRequest } from "@/lib/queryClient";
 import { useQuery } from "@tanstack/react-query";
@@ -15,20 +16,10 @@ export default function CreateArticle() {
   const [isLoading, setIsLoading] = useState(true);
   const { selectedChannelId } = useSelectedChannel();
 
-  // Directly use React Query to fetch channels - more reliable
-  const { data: allChannels = [] } = useQuery<Channel[]>({
-    queryKey: ["/api/channels"],
-    enabled: !!user,
-  });
-
-  // Filter channels owned by the current user
-  const userChannels = user
-    ? allChannels.filter(
-        (c: Channel) =>
-          // Check both camelCase and snake_case versions of the user ID property
-          c.userId === user.id || (c as any).user_id === user.id
-      )
-    : [];
+  // The writer's own channels.
+  const { data: myChannels } = useMyChannels();
+  const userChannels = user ? (myChannels ?? []) : [];
+  const allChannels = userChannels;
 
   // Determine which channel ID to use by default in the editor - prioritize the selected channel
   const defaultChannelId =

@@ -1,3 +1,4 @@
+import { invalidateFeed } from "@/lib/feed";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -85,7 +86,7 @@ export function AdminArticleTable() {
       );
 
       // Invalidate article queries to update counts everywhere
-      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       queryClient.invalidateQueries({
         queryKey: [`/api/articles/${updatedArticle.id}`],
       });

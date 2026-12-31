@@ -15,6 +15,10 @@
       "use": "@vercel/node"
     },
     {
+      "src": "api/media.js",
+      "use": "@vercel/node"
+    },
+    {
       "src": "api/not-found.js",
       "use": "@vercel/node"
     },
@@ -83,6 +87,15 @@
           "value": "text/plain; charset=utf-8"
         }
       ]
+    },
+    {
+      "source": "/search",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, follow"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -107,7 +120,15 @@
       "destination": "/api/index.ts"
     },
     {
+      "source": "/media/:path*",
+      "destination": "/api/media.js"
+    },
+    {
       "source": "/sitemap.xml",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/news-sitemap.xml",
       "destination": "/api/index.ts"
     },
     {
@@ -116,6 +137,10 @@
     },
     {
       "source": "/channels/:id/rss.xml",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/latest",
       "destination": "/api/index.ts"
     },
     {
@@ -139,6 +164,39 @@
         }
       ],
       "destination": "/api/prerender-article.js?path=/articles/:slug"
+    },
+    {
+      "source": "/channels/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|PerplexityBot|Perplexity-User|Google-Extended|DuckAssistBot|meta-externalagent|CCBot|Amazonbot|Bytespider|[Ff]acebookexternalhit|Facebot|Twitterbot|WhatsApp|LinkedInBot|Pinterest|Slackbot|TelegramBot|Discordbot|Applebot|[Gg]ooglebot|[Bb]ingbot|[Yy]andex|[Bb]aiduspider|[Dd]uck[Dd]uck[Bb]ot|Slurp).*"
+        }
+      ],
+      "destination": "/api/prerender-article.js?path=/channels/:id"
+    },
+    {
+      "source": "/topics",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|PerplexityBot|Perplexity-User|Google-Extended|DuckAssistBot|meta-externalagent|CCBot|Amazonbot|Bytespider|[Ff]acebookexternalhit|Facebot|Twitterbot|WhatsApp|LinkedInBot|Pinterest|Slackbot|TelegramBot|Discordbot|Applebot|[Gg]ooglebot|[Bb]ingbot|[Yy]andex|[Bb]aiduspider|[Dd]uck[Dd]uck[Bb]ot|Slurp).*"
+        }
+      ],
+      "destination": "/api/prerender-article.js?path=/topics"
+    },
+    {
+      "source": "/topics/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|PerplexityBot|Perplexity-User|Google-Extended|DuckAssistBot|meta-externalagent|CCBot|Amazonbot|Bytespider|[Ff]acebookexternalhit|Facebot|Twitterbot|WhatsApp|LinkedInBot|Pinterest|Slackbot|TelegramBot|Discordbot|Applebot|[Gg]ooglebot|[Bb]ingbot|[Yy]andex|[Bb]aiduspider|[Dd]uck[Dd]uck[Bb]ot|Slurp).*"
+        }
+      ],
+      "destination": "/api/prerender-article.js?path=/topics/:slug"
     },
     {
       "source": "/auth-callback",
@@ -258,6 +316,18 @@
     },
     {
       "source": "/advertise",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/topics",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/topics/:slug",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/search",
       "destination": "/app.html"
     },
     {

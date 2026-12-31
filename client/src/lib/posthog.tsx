@@ -1,9 +1,14 @@
-import { createContext, useContext, useEffect, ReactNode } from "react";
-import posthog from "posthog-js";
-import { User } from "@shared/schema";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from "react";
+import type { PostHog } from "posthog-js";
+
+/**
+ * Product analytics. `posthog-js` (about 150 KB) is downloaded when the browser is idle
+ * after the first paint, not with the app; events sent before it arrives are queued and
+ * replayed in order.
+ */
 
 interface PostHogContextType {
-  posthog: typeof posthog | null;
+  posthog: PostHog | null;
   trackEvent: (eventName: string, properties?: Record<string, any>) => void;
   identify: (userId: string | number, properties?: Record<string, any>) => void;
 }
@@ -14,67 +19,73 @@ const PostHogContext = createContext<PostHogContextType>({
   identify: () => {},
 });
 
-interface PostHogProviderProps {
-  children: ReactNode;
+type Queued = (ph: PostHog) => void;
+
+function onIdle(fn: () => void): () => void {
+  const w = window as Window & {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (w.requestIdleCallback) {
+    const id = w.requestIdleCallback(fn, { timeout: 4000 });
+    return () => w.cancelIdleCallback?.(id);
+  }
+  const id = window.setTimeout(fn, 2000);
+  return () => window.clearTimeout(id);
 }
 
-export function PostHogProvider({ children }: PostHogProviderProps) {
+export function PostHogProvider({ children }: { children: ReactNode }) {
   const posthogKey = import.meta.env.VITE_POSTHOG_KEY;
   const posthogHost = import.meta.env.VITE_POSTHOG_HOST || "https://us.i.posthog.com";
+  const [instance, setInstance] = useState<PostHog | null>(null);
+  const queue = useRef<Queued[]>([]);
+  const ready = useRef<PostHog | null>(null);
 
   useEffect(() => {
-    // Only initialize if key is provided
-    if (posthogKey) {
-      posthog.init(posthogKey, {
-        api_host: posthogHost,
-        loaded: (posthog) => {
-          if (import.meta.env.DEV) {
-            console.log("PostHog initialized");
-          }
-        },
-        capture_pageview: false, // We'll handle pageviews manually
-        capture_pageleave: true,
-        autocapture: false, // We'll capture events manually
+    if (!posthogKey) return;
+    let cancelled = false;
+    const cancelIdle = onIdle(() => {
+      import("posthog-js").then(({ default: posthog }) => {
+        if (cancelled) return;
+        posthog.init(posthogKey, {
+          api_host: posthogHost,
+          capture_pageview: false, // pageviews are sent by PageViewTracker in App.tsx
+          capture_pageleave: true,
+          autocapture: false,
+        });
+        ready.current = posthog;
+        queue.current.splice(0).forEach((fn) => fn(posthog));
+        setInstance(posthog);
       });
-    }
-
+    });
     return () => {
-      // Cleanup on unmount
-      if (posthogKey) {
-        posthog.reset();
-      }
+      cancelled = true;
+      cancelIdle();
+      ready.current?.reset();
     };
   }, [posthogKey, posthogHost]);
 
-  const trackEvent = (eventName: string, properties?: Record<string, any>) => {
-    if (posthogKey) {
-      posthog.capture(eventName, properties);
-    }
-  };
-
-  const identify = (userId: string | number, properties?: Record<string, any>) => {
-    if (posthogKey) {
-      posthog.identify(String(userId), properties);
-    }
-  };
-
-  const value: PostHogContextType = {
-    posthog: posthogKey ? posthog : null,
-    trackEvent,
-    identify,
-  };
-
-  return (
-    <PostHogContext.Provider value={value}>
-      {children}
-    </PostHogContext.Provider>
+  const run = useCallback(
+    (fn: Queued) => {
+      if (!posthogKey) return;
+      if (ready.current) fn(ready.current);
+      else if (queue.current.length < 100) queue.current.push(fn);
+    },
+    [posthogKey]
   );
+
+  const value = useMemo<PostHogContextType>(
+    () => ({
+      posthog: instance,
+      trackEvent: (eventName, properties) => run((ph) => ph.capture(eventName, properties)),
+      identify: (userId, properties) => run((ph) => ph.identify(String(userId), properties)),
+    }),
+    [instance, run]
+  );
+
+  return <PostHogContext.Provider value={value}>{children}</PostHogContext.Provider>;
 }
 
 export function usePostHog() {
-  const context = useContext(PostHogContext);
-  if (!context) {
-    throw new Error("usePostHog must be used within a PostHogProvider");
-  }
-  return context;
+  return useContext(PostHogContext);
 }

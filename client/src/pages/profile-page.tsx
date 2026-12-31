@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/tooltip";
 import { getQueryFn } from "../lib/queryClient";
 import { createSlugUrl } from "@/lib/slug-utils";
+import { useMyChannels } from "@/hooks/use-my-channels";
 
 // Extended User type to include created_at and profile images
 type ExtendedUser = User & {
@@ -153,37 +154,9 @@ export default function ProfilePage() {
       enabled: !!user && !!isOwnProfile, // Only fetch subscriptions for own profile when user is logged in
     });
 
-  // Fetch all channels created by this user
-  const { data: ownedChannels, isLoading: loadingOwnedChannels } = useQuery<
-    Channel[]
-  >({
-    queryKey: ["/api/channels"],
-    select: (channels) => {
-      const userChannels =
-        channels?.filter(
-          (c) =>
-            c.userId === (isOwnProfile ? user?.id : profileUser?.id)
-        ) || [];
-
-      // Fetch article counts for each channel
-      return userChannels;
-    },
-    enabled: !!user && !!isOwnProfile, // Only fetch owned channels for own profile when user is logged in
-  });
-
-  // Add direct API query for owned channels (for debugging in Vercel)
-  const { data: debugChannelsData, isLoading: loadingDebugChannels } =
-    useQuery<DebugChannelsResponse>({
-      queryKey: ["/api/debug/channels", user?.id],
-      queryFn: async () => {
-        const response = await fetch(`/api/debug/channels?userId=${user?.id}`);
-        if (!response.ok) {
-          throw new Error(`Error fetching debug channels: ${response.status}`);
-        }
-        return response.json() as Promise<DebugChannelsResponse>;
-      },
-      enabled: isOwnProfile && !!user ? true : false,
-    });
+  // The signed-in writer's own channels (own profile only).
+  const { data: myChannels, isLoading: loadingOwnedChannels } = useMyChannels();
+  const ownedChannels = isOwnProfile ? myChannels : undefined;
 
   // Add direct API query for user subscriptions (for debugging in Vercel)
   const { data: debugSubscriptionsData, isLoading: loadingDebugSubscriptions } =
@@ -204,53 +177,7 @@ export default function ProfilePage() {
     });
 
   // Combine owned channels from both sources
-  const combinedOwnedChannels = useMemo(() => {
-    if (ownedChannels?.length) {
-      return ownedChannels;
-    }
-    if (debugChannelsData && "channels" in debugChannelsData) {
-      return debugChannelsData.channels || [];
-    }
-    return [];
-  }, [ownedChannels, debugChannelsData]);
-
-  // Fetch article counts for each channel
-  const [channelArticleCounts, setChannelArticleCounts] = useState<
-    Record<number, number>
-  >({});
-
-  useEffect(() => {
-    const fetchArticleCounts = async () => {
-      if (!combinedOwnedChannels?.length) return;
-
-      const counts: Record<number, number> = {};
-
-      await Promise.all(
-        combinedOwnedChannels.map(async (channel) => {
-          try {
-            const response = await fetch(
-              `/api/channels/${channel.id}/articles`
-            );
-            if (response.ok) {
-              const articles = await response.json();
-              counts[channel.id] = Array.isArray(articles)
-                ? articles.length
-                : 0;
-            }
-          } catch (error) {
-            console.error(
-              `Error fetching articles for channel ${channel.id}:`,
-              error
-            );
-          }
-        })
-      );
-
-      setChannelArticleCounts(counts);
-    };
-
-    fetchArticleCounts();
-  }, [combinedOwnedChannels]);
+  const combinedOwnedChannels = useMemo(() => ownedChannels ?? [], [ownedChannels]);
 
   // Combine subscriptions from both sources
   const combinedSubscribedChannels = useMemo(() => {
@@ -825,10 +752,10 @@ export default function ProfilePage() {
                             {channel.description}
                           </TableCell>
                           <TableCell className="text-center">
-                            {(channel as any).subscriberCount || 0}
+                            {(channel as any).subscriberCount ?? "–"}
                           </TableCell>
                           <TableCell className="text-center">
-                            {channelArticleCounts[channel.id] ?? 0}
+                            {(channel as any).articleCount ?? "–"}
                           </TableCell>
                         </TableRow>
                       ))}

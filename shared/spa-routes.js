@@ -37,6 +37,11 @@ export const SPA_ROUTES = [
   "/privacy",
   "/terms",
   "/advertise",
+  // Round 2: topic pages and site search (crawlers get /topics* from
+  // api/prerender-article.js through user-agent rewrites placed before these).
+  "/topics",
+  "/topics/:slug",
+  "/search",
 ];
 
 /** `/articles/:id/:slug` → /^\/articles\/[^/]+\/[^/]+$/ */
