@@ -58,6 +58,8 @@ import {
 import { getQueryFn } from "../lib/queryClient";
 import { createSlugUrl } from "@/lib/slug-utils";
 import { useMyChannels } from "@/hooks/use-my-channels";
+import { PlanCard } from "@/components/plan-card";
+import { channelLimit, count, usePlan } from "@/hooks/use-plan";
 
 // Extended User type to include created_at and profile images
 type ExtendedUser = User & {
@@ -111,7 +113,7 @@ const formatDate = (dateString: string | Date | null | undefined): string => {
 
 export default function ProfilePage() {
   const { username: routeUsername } = useParams<{ username: string }>();
-  const { user } = useAuth();
+  const { user, isLoading: loadingUser } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -157,6 +159,8 @@ export default function ProfilePage() {
   // The signed-in writer's own channels (own profile only).
   const { data: myChannels, isLoading: loadingOwnedChannels } = useMyChannels();
   const ownedChannels = isOwnProfile ? myChannels : undefined;
+  const { data: plan } = usePlan();
+  const maxChannels = channelLimit(plan); // null = no limit, undefined = not known
 
   // Add direct API query for user subscriptions (for debugging in Vercel)
   const { data: debugSubscriptionsData, isLoading: loadingDebugSubscriptions } =
@@ -380,12 +384,13 @@ export default function ProfilePage() {
   }, [combinedSubscribedChannels, subscribedChannels, debugSubscriptionsData]);
 
   // Now the redirect - after all hooks are defined
-  if (!user) {
+  if (!user && !loadingUser) {
     return <Redirect to="/auth" />;
   }
 
   // Check for loading state
   const isLoading =
+    !user || // opened directly: who is signed in is not known yet
     loadingProfile ||
     (isOwnProfile &&
       (loadingSubscriptions ||
@@ -522,7 +527,9 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
+          {isOwnProfile && <PlanCard />}
+
           {/* Only show Subscriptions section on own profile */}
           {isOwnProfile && (
             <Card>
@@ -669,19 +676,17 @@ export default function ProfilePage() {
           {/* Always show My Channels section for logged in users */}
           {isOwnProfile && (
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
+              <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>My Channels</CardTitle>
                   <CardDescription>
                     {combinedOwnedChannels.length > 0 ? (
                       <>
-                        Channels you have created{" "}
+                        You have created{" "}
                         <span className="font-medium">
-                          {combinedOwnedChannels.length} out of 10
-                        </span>{" "}
-                        <span className="text-xs text-muted-foreground">
-                          (max 10)
+                          {count(combinedOwnedChannels.length, "channel")}
                         </span>
+                        {typeof maxChannels === "number" && ` (limit: ${maxChannels})`}
                       </>
                     ) : (
                       <>
@@ -691,12 +696,12 @@ export default function ProfilePage() {
                     )}
                   </CardDescription>
                 </div>
-                <div className="flex space-x-2">
+                <div className="flex flex-wrap gap-2">
                   <Link href="/channels/new">
                     <Button
                       disabled={Boolean(
-                        combinedOwnedChannels &&
-                          combinedOwnedChannels.length >= 10
+                        typeof maxChannels === "number" &&
+                          combinedOwnedChannels.length >= maxChannels
                       )}
                     >
                       Create{combinedOwnedChannels.length > 0 ? " Another" : ""}{" "}
