@@ -121,6 +121,13 @@ section("usernames and channel names");
   check("an underscore in someone's name matches only itself", r.status === 200 && row("users", 2).username === "axb", r.json);
   r = await rename("AXB");
   check("a person can change the capitals of their own name", r.status === 200, r.json);
+  check("the answer has the new name, and so do the signed-in user and the profile", r.json?.username === "AXB" && (await call("GET", "/api/user", other)).json?.username === "AXB" && (await call("GET", "/api/users/by-username/AXB")).json?.id === 2, r.json);
+  for (const [name, status, text] of [["Support", 400, /reserved/], ["a b", 400, /3 to 30 characters/], ["owner.ONE", 409, /taken/]]) {
+    r = await rename(name);
+    check(`${name} → ${status} with a message for the person`, r.status === status && text.test(r.json?.message) && row("users", 2).username === "AXB", r.json);
+  }
+  r = await call("PATCH", "/api/users/1", other, { username: "someone" });
+  check("only the person can change their name", r.status === 403 && row("users", 1).username === "Owner.One", r.json);
   r = await call("PATCH", "/api/users/3", admin, { username: "admin", description: "Hi" });
   check("an existing name is never refused", r.status === 200, r.json);
   r = await call("POST", "/api/auth/supabase-callback", bearer("token-new"), {});
