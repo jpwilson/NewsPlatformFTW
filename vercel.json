@@ -100,6 +100,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api",
+      "destination": "/api-docs/index.html"
+    },
+    {
       "source": "/api/debug",
       "destination": "/api/debug.ts"
     },
@@ -306,10 +310,6 @@
       "destination": "/app.html"
     },
     {
-      "source": "/api",
-      "destination": "/app.html"
-    },
-    {
       "source": "/api-keys",
       "destination": "/app.html"
     },
@@ -319,15 +319,15 @@
     },
     {
       "source": "/privacy",
-      "destination": "/app.html"
+      "destination": "/privacy/index.html"
     },
     {
       "source": "/terms",
-      "destination": "/app.html"
+      "destination": "/terms/index.html"
     },
     {
       "source": "/advertise",
-      "destination": "/app.html"
+      "destination": "/advertise/index.html"
     },
     {
       "source": "/topics",

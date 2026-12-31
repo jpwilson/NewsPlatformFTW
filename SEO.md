@@ -49,7 +49,14 @@ esbuild api/index.ts       → dist/index.js   (unchanged)
    `dist/public/<path>/index.html` with per-page `<title>`, meta description,
    absolute canonical, OG/Twitter tags, JSON-LD, and the page's full text
    inside `<div id="root">`.
-4. Writes `llms.txt`, `llms-full.txt` and `sitemap-pages.xml`.
+4. Renders the app pages `/advertise`, `/terms`, `/privacy` and `/api` the
+   same way, from their own React components
+   (`scripts/lib/render-app-page.mjs`), so their text has one source. Their
+   titles and descriptions are in `client/src/content/app-pages.ts`. The file
+   for `/api` is `api-docs/index.html`, and its rewrite comes first in
+   `vercel.json`: `/api/:path*` also matches `/api`, which until then
+   answered every direct visit with a 404.
+5. Writes `llms.txt`, `llms-full.txt` and `sitemap-pages.xml`.
 
 React boots on top of the prerendered markup and takes over. The head tags in
 the static files carry `data-rh="true"`, so `react-helmet-async` adopts them
@@ -83,7 +90,7 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 
 | Request | Served by |
 |---|---|
-| `/`, `/about`, `/faq`, `/compare/*`, `/alternatives`, … | static prerendered HTML (filesystem) |
+| `/`, `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
 | `/articles/<id>/<slug>`, `/channels`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
@@ -489,10 +496,6 @@ script at any time after that deploy.
   navigation inside the SPA to a bogus route still renders the app's
   `NotFound` component with whatever status the shell was served with; only
   the self-hosted Express path sets 404 on the shell itself.
-- **`/advertise`, `/api`, `/privacy`, `/terms`, `/channels`** are still
-  client-rendered. They are in the sitemap and Googlebot renders JS, but
-  non-JS AI fetchers see only the shell. `/advertise` is the one worth
-  prerendering next — it has real published prices.
 - **`npm run build` bundles 2.2 MB of JS** for every route including the
   marketing pages. The prerendered text is visible without it, so crawlers
   are unaffected, but LCP for humans would benefit from code-splitting the

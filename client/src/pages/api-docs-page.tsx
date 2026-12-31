@@ -1,5 +1,6 @@
 import { NavigationBar } from "@/components/navigation-bar";
 import { useState } from "react";
+import { SITE_URL } from "@/content/site";
 import { Button } from "@/components/ui/button";
 import { Copy, Check, ChevronDown, ChevronRight, Key, BookOpen, Zap, Code2, Shield } from "lucide-react";
 
@@ -47,7 +48,8 @@ function EndpointSection({
   children: React.ReactNode;
   defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  // The prerendered page (no window) shows every section, for readers without JavaScript.
+  const [open, setOpen] = useState(defaultOpen || typeof window === "undefined");
   const methodColors: Record<string, string> = {
     GET: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
     POST: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
@@ -86,7 +88,7 @@ function EndpointSection({
 export default function ApiDocsPage() {
   const baseUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
     ? `https://${window.location.hostname}`
-    : "https://newsplatform.org";
+    : SITE_URL;
 
   return (
     <div className="min-h-screen bg-background">

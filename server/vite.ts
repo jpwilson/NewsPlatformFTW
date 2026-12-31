@@ -9,6 +9,7 @@ import { type Server } from "http";
 import viteConfig from "../vite.config";
 import { nanoid } from "nanoid";
 import { MARKETING_PAGES } from "../client/src/content/marketing";
+import { APP_PAGES } from "../client/src/content/app-pages";
 import { SPA_ROUTES } from "../shared/spa-routes";
 
 const viteLogger = createLogger();
@@ -103,6 +104,8 @@ export function serveStatic(app: Express) {
       page.path === "/" ? "index.html" : `${page.path.replace(/^\//, "")}/index.html`;
     app.get(page.path, (_req, res) => sendHtml(res, file));
   }
+
+  for (const page of APP_PAGES) app.get(page.path, (_req, res) => sendHtml(res, page.file));
 
   // App routes get the plain SPA shell. Serving index.html here would hand
   // /profile, /admin and article pages the prerendered homepage — including

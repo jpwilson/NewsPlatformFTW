@@ -2,7 +2,7 @@
 /**
  * Serve dist/public the way Vercel does, for local verification:
  * filesystem first (including `/<path>/index.html` for clean URLs), then the
- * SPA shell app.html for the app routes in shared/spa-routes.js, then a real
+ * vercel.json rewrites of a page to its static file, then the SPA shell app.html for the app routes in shared/spa-routes.js, then a real
  * 404 for anything else. Mirrors the routing in vercel.json.
  *
  *   npm run build && node scripts/serve-dist.mjs [port]
@@ -36,6 +36,11 @@ const TYPES = {
   ".webmanifest": "application/manifest+json",
 };
 
+/** The static file vercel.json rewrites this page to for people (e.g. /api → /api-docs/index.html). */
+const VERCEL = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "vercel.json"), "utf8"));
+const staticRewrite = (pathname) =>
+  VERCEL.rewrites.find((r) => !r.has && r.source === pathname && r.destination.endsWith(".html"))?.destination;
+
 function resolveFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]);
   if (clean.includes("..")) return null;
@@ -58,7 +63,7 @@ http
       return;
     }
 
-    const file = resolveFile(url);
+    const file = resolveFile(url) || resolveFile(staticRewrite(pathname) || url);
     if (file) {
       res.writeHead(200, {
         "content-type": TYPES[path.extname(file)] ?? "application/octet-stream",

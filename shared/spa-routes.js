@@ -13,8 +13,9 @@
  *
  * Patterns use the `:param` / `:param?` syntax that both Vercel rewrites and
  * Express 4 understand. Order is irrelevant — these all resolve to app.html.
- * The marketing routes are NOT here: they are prerendered static HTML (see
- * client/src/content/marketing.ts and scripts/prerender.ts).
+ * The marketing routes and /advertise, /terms, /privacy and /api are NOT here:
+ * they are prerendered static HTML (see client/src/content/marketing.ts,
+ * client/src/content/app-pages.ts and scripts/prerender.ts).
  */
 
 export const SPA_ROUTES = [
@@ -31,12 +32,8 @@ export const SPA_ROUTES = [
   "/auth-callback",
   "/profile",
   "/users/:username",
-  "/api",
   "/api-keys",
   "/admin",
-  "/privacy",
-  "/terms",
-  "/advertise",
   // Round 2: topic pages and site search (crawlers get /topics* from
   // api/prerender-article.js through user-agent rewrites placed before these).
   "/topics",
