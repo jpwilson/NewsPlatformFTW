@@ -1,6 +1,8 @@
 import React from "react";
 import { useLocation } from "wouter";
 import { useAdminAuth } from "@/hooks/use-admin-auth";
+import { useAuth } from "@/hooks/use-auth";
+import { planHasApi, usePlan } from "@/hooks/use-plan";
 import { LoadingSpinner } from "@/components/ui/loading-spinner"; // Assuming you have a loading spinner
 
 interface AdminRouteGuardProps {
@@ -45,13 +47,18 @@ export function AdminRouteGuard({
   return <>{children}</>;
 }
 
+/** For accounts the admin gave API access, and accounts whose plan includes it. */
 export function ApiAccessRouteGuard({
   children,
 }: AdminRouteGuardProps): JSX.Element | null {
   const { hasApiAccess, isLoading, error } = useAdminAuth();
+  const { isLoading: isUserLoading } = useAuth();
+  const { data: plan, isLoading: isPlanLoading } = usePlan();
   const [, setLocation] = useLocation();
+  const allowed = planHasApi(plan) || (hasApiAccess && !error);
 
-  if (isLoading) {
+  // The admin check runs again on every visit: do not take the page away meanwhile.
+  if (!allowed && (isLoading || isUserLoading || isPlanLoading)) {
     return (
       <div className="flex justify-center items-center h-screen">
         <LoadingSpinner size={48} />
@@ -59,7 +66,7 @@ export function ApiAccessRouteGuard({
     );
   }
 
-  if (error || !hasApiAccess) {
+  if (!allowed) {
     setLocation("/");
     return null;
   }
