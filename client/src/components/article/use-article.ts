@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { usePostHog } from "@/lib/posthog";
-import { startReadTracking, trafficContext } from "@/lib/track";
+import { startReadTracking, trafficContext, whenPresent } from "@/lib/track";
 import type { ArticleWithSnakeCase } from "./article-types";
 import type { RelatedArticles, RelatedCard } from "./related-types";
 import { useReact, useReactionFor } from "@/lib/reactions";
@@ -94,7 +94,7 @@ export function useArticle(articleId: string) {
   });
 }
 
-/** Records one view per article per page visit (the old effect fired on every refetch). */
+/** Records one view per article per page visit, once the visit has shown a person (lib/track.ts). */
 export function useRecordView(article: ArticleWithSnakeCase | null | undefined) {
   const recorded = useRef<number | null>(null);
   const { trackEvent } = usePostHog();
@@ -103,33 +103,36 @@ export function useRecordView(article: ArticleWithSnakeCase | null | undefined) 
   useEffect(() => {
     // Views are counted on the real article only, never on the card placeholder.
     if (!article?.id || !article.slug || isPlaceholderArticle(article) || recorded.current === article.id) return;
-    recorded.current = article.id;
+    const path = window.location.pathname;
+    return whenPresent(() => {
+      recorded.current = article.id;
 
-    trackEvent("article_viewed", {
-      article_id: article.id,
-      article_slug: article.slug,
-      article_title: article.title,
-      channel_id: article.channel_id || article.channelId,
-      channel_name: article.channel?.name,
-      category: article.category,
-    });
-
-    // Where the reader came from (once per landing) feeds the Analytics tab;
-    // empty when the reader opted out (Do Not Track / GPC).
-    const ctx = trafficContext();
-    const body = ctx
-      ? { ...ctx, path: window.location.pathname, channelId: article.channel_id || article.channelId || null }
-      : { dnt: true };
-    apiRequest("POST", `/api/articles/${article.slug}/view`, body)
-      .then((r) => r.json())
-      .then((data) => {
-        if (typeof data.view_count === "number") setViewCount(data.view_count);
-        // A counted view no longer invalidates the feeds: they are cached pages, and a
-        // one-view difference is not worth re-downloading them on Back.
-      })
-      .catch(() => {
-        /* a failed view count must never disturb the reader */
+      trackEvent("article_viewed", {
+        article_id: article.id,
+        article_slug: article.slug,
+        article_title: article.title,
+        channel_id: article.channel_id || article.channelId,
+        channel_name: article.channel?.name,
+        category: article.category,
       });
+
+      // Where the reader came from (once per landing) feeds the Analytics tab;
+      // empty when the reader opted out (Do Not Track / GPC).
+      const ctx = trafficContext();
+      const body = ctx
+        ? { ...ctx, path, channelId: article.channel_id || article.channelId || null }
+        : { dnt: true };
+      apiRequest("POST", `/api/articles/${article.slug}/view`, body)
+        .then((r) => r.json())
+        .then((data) => {
+          if (typeof data.view_count === "number") setViewCount(data.view_count);
+          // A counted view no longer invalidates the feeds: they are cached pages, and a
+          // one-view difference is not worth re-downloading them on Back.
+        })
+        .catch(() => {
+          /* a failed view count must never disturb the reader */
+        });
+    });
   }, [article, trackEvent]);
 
   // Read-through (engaged time, scroll depth): one beacon per article visit.

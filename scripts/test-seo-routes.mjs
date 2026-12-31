@@ -12,10 +12,13 @@
  */
 
 import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { createClient } from "@supabase/supabase-js";
 
 import { startStubSupabase } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { INDEXNOW_KEY, pingIndexNow } from "../api/_lib/indexnow.js";
+import { crawlerName, latestStories } from "../api/_lib/crawler-pages.js";
 
 const SB_HOST_URL = "https://mwrhaqghxatfwzsjjfrv.supabase.co";
 const SITE = "https://www.newsplatform.org";
@@ -34,6 +37,8 @@ const section = (name) => out.push(`\n${name}:`);
 /* --------------------------------------------- outbound requests (IndexNow) */
 
 const indexNowCalls = [];
+/** The static homepage on the CDN, and a brake on database reads (crawler homepage tests). */
+const cdn = { calls: [], reply: () => new Response("", { status: 404 }), dbDelayMs: 0 };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url;
@@ -41,6 +46,11 @@ globalThis.fetch = async (input, init) => {
     indexNowCalls.push({ url, body: JSON.parse(init?.body || "{}") });
     return new Response("", { status: 202 });
   }
+  if (url.endsWith("/home.html")) {
+    cdn.calls.push({ url, headers: init?.headers || {} });
+    return cdn.reply();
+  }
+  if (cdn.dbDelayMs && url.includes("/rest/v1/articles")) await new Promise((r) => setTimeout(r, cdn.dbDelayMs));
   if (!/^http:\/\/127\.0\.0\.1[:/]/.test(url)) throw new Error(`test-seo-routes: blocked outbound request to ${url}`);
   return realFetch(input, init);
 };
@@ -115,7 +125,7 @@ const api = await loadApi({ supabaseUrl: stub.url });
 const { default: prerender } = await import("../api/prerender-article.js");
 
 /** Calls api/prerender-article.js the way the vercel.json rewrite does. */
-async function prerenderGet(path, userAgent) {
+async function prerenderGet(path, userAgent, headers = {}) {
   const res = {
     statusCode: 200, headers: {}, body: "",
     setHeader(k, v) { this.headers[k.toLowerCase()] = v; return this; },
@@ -123,7 +133,7 @@ async function prerenderGet(path, userAgent) {
     send(b) { this.body = b ?? ""; return this; },
     end(b) { this.body = b ?? ""; return this; },
   };
-  await prerender({ url: `/api/prerender-article.js?path=${path}`, query: { path }, headers: { "user-agent": userAgent, host: "www.newsplatform.org" } }, res);
+  await prerender({ url: `/api/prerender-article.js?path=${path}`, query: { path }, headers: { "user-agent": userAgent, host: "www.newsplatform.org", ...headers } }, res);
   return res;
 }
 const GOOGLEBOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
@@ -134,6 +144,8 @@ const ldBlocks = (html) => [...html.matchAll(/<script type="application\/ld\+jso
 section("GET /sitemap.xml");
 {
   const data = seed();
+  data.channels.push({ id: 30, user_id: 1, name: "Draft Desk", slug: "drafts", description: "" });
+  data.articles.push(article(5, { channel_id: 30, status: "draft", published: false }));
   // More than two pages of 1,000 rows: a single query would be truncated.
   for (let i = 0; i < 2100; i++) data.articles.push(article(1000 + i, { created_at: new Date(Date.UTC(2025, 0, 1) + i * 60000).toISOString() }));
   stub.reset(data);
@@ -152,7 +164,9 @@ section("GET /sitemap.xml");
     r.text.match(/<url><loc>[^<]*\/articles\/1\/[\s\S]*?<\/url>/)?.[0]
   );
   check("no signed URL anywhere", !r.text.includes("token=") && !r.text.includes("/object/sign/"));
-  check("channels listed", r.text.includes(`<loc>${SITE}/channels/10</loc>`) && r.text.includes(`<loc>${SITE}/channels/20</loc>`));
+  check("channels with a published article listed, once", r.text.split(`<loc>${SITE}/channels/10</loc>`).length === 2);
+  check("channels without one (none, or only a draft) not listed", !r.text.includes("/channels/20<") && !r.text.includes("/channels/30<"));
+  check("no query per channel", stub.log.filter((l) => l.table === "channels").length === 0, stub.log.filter((l) => l.table === "channels").length);
   check("topic index and indexable topics listed (3+ articles)", r.text.includes(`<loc>${SITE}/topics</loc>`) && /<loc>https:\/\/www\.newsplatform\.org\/topics\/technology<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/.test(r.text));
   check("thin and draft-only topics not listed", !r.text.includes("/topics/artificial-intelligence") && !r.text.includes("/topics/chess") && !r.text.includes("/topics/secrets"));
 }
@@ -173,6 +187,19 @@ section("GET /news-sitemap.xml");
   check("publication date in W3C format", /<news:publication_date>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z<\/news:publication_date>/.test(entry), entry);
   check("cover image absolute /media URL", entry.includes(`<image:loc>${SITE}/media/c/cover.jpg</image:loc>`), entry);
   check("filters published=eq.true", stub.log.some((l) => l.table === "articles" && /published=eq\.true/.test(l.query) && /published_at=gte\./.test(l.query)));
+}
+
+section("X-Robots-Tag on the public JSON (robots.txt lets crawlers load it)");
+{
+  stub.reset(seed());
+  for (const path of ["/api/feed?limit=2", "/api/feed/channels", "/api/home", "/api/topics", "/api/topics/technology", "/api/channels", "/api/channels/10"]) {
+    const r = await api.request("GET", path);
+    check(`${path}: noindex`, r.status === 200 && r.headers.get("x-robots-tag") === "noindex", [r.status, r.headers.get("x-robots-tag")]);
+  }
+  const latest = await api.request("GET", "/latest");
+  const channel = await prerenderGet("/channels/10", GOOGLEBOT);
+  const topic = await prerenderGet("/topics/technology", GOOGLEBOT);
+  check("the HTML pages stay indexable", !latest.headers.get("x-robots-tag") && [channel, topic].every((p) => p.statusCode === 200 && !p.headers["x-robots-tag"]));
 }
 
 /* ------------------------------------------------------------- /latest */
@@ -241,6 +268,23 @@ section("GET /latest");
 
 /* ------------------------------------------------- channel crawler page */
 
+section("crawler user agents (vercel.json and CRAWLER_TOKENS)");
+{
+  const vercel = JSON.parse(fs.readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+  const regexes = vercel.rewrites.flatMap((r) => (r.has || []).filter((h) => h.key === "user-agent").map((h) => new RegExp(`^${h.value}$`)));
+  const AGENTS = {
+    "Google-InspectionTool": "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+    GoogleOther: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GoogleOther) Chrome/130.0.0.0 Safari/537.36",
+    BraveSearchBot: "Mozilla/5.0 (compatible; BraveSearchBot/1.0; +https://search.brave.com/help/brave-search-crawler)",
+    googlebot: GOOGLEBOT,
+  };
+  for (const [token, ua] of Object.entries(AGENTS)) {
+    check(`${token} is a crawler in every rewrite and in the code`, crawlerName(ua) === token && regexes.length >= 5 && regexes.every((re) => re.test(ua)), crawlerName(ua));
+  }
+  const person = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+  check("a person's browser matches neither", crawlerName(person) === null && !regexes.some((re) => re.test(person)));
+}
+
 section("channel pages for crawlers (api/prerender-article.js)");
 {
   const data = seed();
@@ -280,6 +324,116 @@ section("channel pages for crawlers (api/prerender-article.js)");
 }
 
 /* ------------------------------------------------------------------ RSS */
+
+section("the homepage for crawlers (/)");
+{
+  const STATIC = `<!DOCTYPE html><html lang="en"><head><title>Home</title><link data-rh="true" rel="canonical" href="${SITE}/" /></head><body><div id="root"><main><h1>NewsPlatform</h1></main><footer>f</footer></div></body></html>`;
+  const home = (extra = {}) => prerenderGet("/", GOOGLEBOT, extra);
+  const isStatic = (r) => r.statusCode === 200 && r.body === STATIC;
+  const data = seed();
+  data.articles[0].title = 'Hot </script><script>alert(1)</script>';
+  for (let i = 0; i < 40; i++) data.articles.push(article(6000 + i, { channel_id: 20 }));
+  stub.reset(data);
+
+  // The static file is out of reach and was never read before.
+  let r = await home();
+  check("static file unreachable, no copy yet → sent to it, not cached", r.statusCode === 302 && r.headers.location === "/home.html" && /no-store/.test(r.headers["cache-control"]) && cdn.calls.length === 2, [r.statusCode, r.headers, cdn.calls.length]);
+
+  cdn.reply = () => new Response(STATIC, { status: 200 });
+  stub.log.length = 0;
+  r = await home();
+  const html = r.body;
+  const items = html.match(/<li class="np-item">[\s\S]*?<\/li>/g) || [];
+  check("200 HTML, cached at the edge", r.statusCode === 200 && /text\/html/.test(r.headers["content-type"]) && /s-maxage=300/.test(r.headers["cache-control"]), [r.statusCode, r.headers]);
+  check("the static page around 30 stories, inside <main>", html.startsWith(STATIC.split("</main>")[0]) && html.endsWith("</main>" + STATIC.split("</main>")[1]) && items.length === 30, items.length);
+  check("one h1, an h2 for the list, an h3 for each story", (html.match(/<h1/g) || []).length === 1 && html.includes(">Latest stories</h2>") && (html.match(/<h3>/g) || []).length === 30);
+  check("newest first: title link, channel, date, excerpt", items[0].includes(`href="${SITE}/articles/1/2026-01-01-story-1"`) && items[0].includes(`href="${SITE}/channels/10">Desk &amp; Co</a>`) && /<time datetime=/.test(items[0]) && items[0].includes("Body of story 1"), items[0]);
+  check("titles escaped", items[0].includes("Hot &lt;/script&gt;") && !html.includes("<script>alert"));
+  check("drafts never appear, and the query says published=eq.true", !html.includes("Secret draft") && stub.log.filter((l) => l.table === "articles").every((l) => /published=eq\.true/.test(l.query)));
+
+  // The database fails or is slow: exactly the static page, 200, retried soon.
+  stub.state.missingTables = ["articles"];
+  r = await home();
+  check("database error → exactly the static page, 200", isStatic(r), [r.statusCode, r.body.length]);
+  check("…kept at the edge for a minute only", r.headers["cache-control"] === "public, s-maxage=60", r.headers["cache-control"]);
+  stub.state.missingTables = null;
+  cdn.dbDelayMs = 4000;
+  const t0 = Date.now();
+  r = await home();
+  const waited = Date.now() - t0;
+  check("slow database → exactly the static page within 3 s", isStatic(r) && waited >= 2400 && waited < 3200, { status: r.statusCode, waited });
+  cdn.dbDelayMs = 0;
+  stub.reset({ ...seed(), articles: [] });
+  check("no stories → exactly the static page", isStatic(await home()));
+
+  // The front page's approved accounts (api/_lib/feed.js) apply here too.
+  const outside = { ...data, users: [...data.users, { id: 99, supabase_uid: "uid-99", username: "promo" }], channels: [...data.channels, { id: 30, user_id: 99, name: "Promo", slug: "promo", description: "" }], articles: [...data.articles, article(7000, { channel_id: 30, title: "Buy now", published_at: hoursAgo(0), created_at: hoursAgo(0) })] };
+  const lists = async (settings) => {
+    stub.reset({ ...outside, homepage_settings: settings });
+    const b = (await home()).body;
+    return { promo: b.includes("Buy now"), ours: b.includes("/articles/2/") };
+  };
+  const [none, everyone, onlyPromo] = [await lists([]), await lists([{ id: 1, front_page_user_ids: [] }]), await lists([{ id: 1, front_page_user_ids: [99] }])];
+  check("only approved accounts' stories: the built-in list, everyone when it is empty, else the saved list", !none.promo && none.ours && everyone.promo && everyone.ours && onlyPromo.promo && !onlyPromo.ours, { none, everyone, onlyPromo });
+
+  // The static file fails later: the copy this instance read is used.
+  stub.reset(data);
+  cdn.reply = () => new Response("<html>Vercel login</html>", { status: 200 });
+  r = await home();
+  check("static file replaced by something else → the last good copy, with stories", r.statusCode === 200 && r.body.includes("<h1>NewsPlatform</h1>") && r.body.includes("Latest stories"), r.statusCode);
+
+  // Which host is read.
+  cdn.reply = () => new Response(STATIC, { status: 200 });
+  cdn.calls.length = 0;
+  process.env.VERCEL_ENV = "preview";
+  await home({ host: "preview.example", cookie: "_vercel_jwt=x" });
+  process.env.VERCEL_ENV = "production";
+  await home({ host: "evil.example", cookie: "session=x" });
+  delete process.env.VERCEL_ENV;
+  check("a preview reads itself; production only the canonical host, without the caller's cookies", cdn.calls[0].url === "https://preview.example/home.html" && cdn.calls[0].headers.cookie === "_vercel_jwt=x" && cdn.calls[1].url === `${SITE}/home.html` && !cdn.calls[1].headers.cookie, cdn.calls);
+  process.env.NODE_ENV = "production";
+  check("a person in production → 404 here (vercel.json gives people /home.html)", (await prerenderGet("/", "Mozilla/5.0 (a person)")).statusCode === 404);
+  process.env.NODE_ENV = "test";
+
+  // The optional channel filter.
+  const sb = createClient(stub.url, "test-service-key", { auth: { persistSession: false } });
+  const ids = async (opts) => (await latestStories(sb, opts)).map((a) => a.channel.id);
+  const only10 = await ids({ channelIds: [10] });
+  check("latestStories: only the given channels; an empty list gives none; limit", only10.length === 3 && only10.every((c) => c === 10) && (await ids({ channelIds: [] })).length === 0 && (await ids({ limit: 5 })).length === 5, only10);
+  stub.reset(seed());
+}
+
+section("the channel directory for crawlers (/channels)");
+{
+  const data = seed();
+  data.channels[1].description = '<p>A desk with <a href="javascript:alert(1)">markup</a> &amp; entities.</p><script>alert(1)</script>';
+  data.articles.push(article(5, { channel_id: 20, title: "One", published_at: "2026-02-03T00:00:00.000Z" }));
+  data.channels.push({ id: 30, user_id: 1, name: "Draft Desk", slug: "drafts", description: "" });
+  data.articles.push(article(6, { channel_id: 30, status: "draft", published: false }));
+  // More than one page of channels and of articles.
+  for (let i = 0; i < 1100; i++) {
+    data.channels.push({ id: 100 + i, user_id: 1, name: `Desk ${i}`, slug: `desk-${i}`, description: "" });
+    data.articles.push(article(5000 + i, { channel_id: 100 + i }));
+  }
+  stub.reset(data);
+  stub.log.length = 0;
+  const r = await prerenderGet("/channels", GOOGLEBOT);
+  const html = r.body;
+  check("200 HTML, cached 600 s", r.statusCode === 200 && /text\/html/.test(r.headers["content-type"]) && /s-maxage=600/.test(r.headers["cache-control"]), [r.statusCode, r.headers]);
+  check("title, description, canonical, one h1", html.includes("<title>Channels — NewsPlatform</title>") && /<meta name="description" content="The 1102 independent channels/.test(html) && html.includes(`<link rel="canonical" href="${SITE}/channels" />`) && (html.match(/<h1/g) || []).length === 1);
+  const items = html.match(/<li class="np-item">[\s\S]*?<\/li>/g) || [];
+  check("every channel with a published article, once", items.length === 1102, items.length);
+  check("entry: linked escaped name, count, latest date, description", items[0].includes(`<a href="${SITE}/channels/10">Desk &amp; Co</a>`) && items[0].includes("3 stories") && /latest <time datetime="[^"]+">\d{1,2} \w{3} \d{4}<\/time>/.test(items[0]) && items[0].includes("Local reporting daily."), items[0]);
+  const two = items.find((i) => i.includes("/channels/20\"")) || "";
+  check("description as plain text", two.includes("A desk with markup &amp; entities.") && two.includes("1 story ") && two.includes("3 Feb 2026") && !/<script>alert|javascript:/.test(html), two);
+  check("channels with no article or only drafts are left out", !html.includes("/channels/30\"") && !html.includes("Draft Desk"));
+  const ld = ldBlocks(html)[0];
+  check("CollectionPage + BreadcrumbList + ItemList JSON-LD", ld["@type"] === "CollectionPage" && ld.breadcrumb["@type"] === "BreadcrumbList" && ld.mainEntity["@type"] === "ItemList" && ld.mainEntity.numberOfItems === 1102 && ld.mainEntity.itemListElement[0].url === `${SITE}/channels/10`);
+  const reads = stub.log.filter((l) => l.method === "GET");
+  check("a few paged reads, not one per channel", reads.length <= 6, reads.length);
+  check("articles filtered on published=eq.true", reads.filter((l) => l.table === "articles").length > 0 && reads.filter((l) => l.table === "articles").every((l) => /published=eq\.true/.test(l.query)));
+  stub.reset(seed());
+}
 
 section("topic pages for crawlers (api/prerender-article.js)");
 {

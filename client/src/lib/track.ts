@@ -8,6 +8,7 @@
  *   credited to the site that sent it.
  * - Do Not Track and Global Privacy Control are honoured by sending nothing.
  * - Nothing is ever sent from /admin.
+ * - A visit counts from the first sign of a person (see whenPresent).
  * - If the server answers { enabled: false } (events table missing), the
  *   client stops sending for the rest of the session.
  *
@@ -57,6 +58,47 @@ function turnOff() {
   } catch {
     /* ignore */
   }
+}
+
+/* ------------------------------------------------- a person, not a script */
+
+// Browsers run by scripts load a page and leave. Counted on load, they far
+// outnumbered the readers, so a visit counts from its first sign of a person:
+// a mouse move, tap, wheel or key, or 10 s with the page visible.
+const SIGNS = ["mousemove", "pointerdown", "touchstart", "wheel", "keydown"];
+const STAY_MS = 10_000;
+let present = false;
+const waiting = new Set<() => void>();
+
+if (typeof window !== "undefined") {
+  let visibleMs = 0;
+  const seen = () => {
+    present = true;
+    window.clearInterval(timer);
+    for (const ev of SIGNS) window.removeEventListener(ev, onSign);
+    const ready = Array.from(waiting);
+    waiting.clear();
+    ready.forEach((fn) => fn());
+  };
+  const onSign = (e: Event) => {
+    if (e.isTrusted) seen();
+  };
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === "visible" && (visibleMs += 1000) >= STAY_MS) seen();
+  }, 1000);
+  for (const ev of SIGNS) window.addEventListener(ev, onSign, { passive: true });
+}
+
+/** Runs `fn` once this visit has shown a person (at once if it already has). Returns a cancel function. */
+export function whenPresent(fn: () => void): () => void {
+  if (present) {
+    fn();
+    return () => {};
+  }
+  waiting.add(fn);
+  return () => {
+    waiting.delete(fn);
+  };
 }
 
 /** Random per-tab session id (sessionStorage), or null when unavailable. */
@@ -148,7 +190,8 @@ export function trackPageView(path: string, extra: { channelId?: number | string
 export function usePageView(key: string | number | null = null, extra: { channelId?: number | null } = {}) {
   const channelId = extra.channelId ?? null;
   useEffect(() => {
-    trackPageView(window.location.pathname, channelId != null ? { channelId } : {});
+    const path = window.location.pathname;
+    return whenPresent(() => trackPageView(path, channelId != null ? { channelId } : {}));
   }, [key, channelId]);
 }
 
@@ -191,7 +234,7 @@ export function startReadTracking(articleId: number, path: string): () => void {
   const flush = () => {
     if (sent) return;
     tick();
-    if (engagedMs < 1000) return; // a bounce, not a read
+    if (!present || engagedMs < 1000) return; // a script or a bounce, not a read
     sent = true;
     send({ kind: "read", path, articleId, engagedMs, scrollPct: maxScroll, sid: sessionId() }, true);
   };

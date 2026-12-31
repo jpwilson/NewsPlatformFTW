@@ -3,8 +3,9 @@
  * Serves complete, indexable article HTML — full body, OG/Twitter tags, and
  * NewsArticle JSON-LD — to bot user-agents (rewritten here via vercel.json),
  * and the same for channel pages (/channels/<id>: name, description, the
- * latest 50 articles, ItemList JSON-LD) and topic pages (/topics and
- * /topics/<slug>, round 2).
+ * latest 50 articles, ItemList JSON-LD), the channel directory (/channels)
+ * and topic pages (/topics and /topics/<slug>, round 2). For / they get the
+ * static homepage plus the latest stories.
  * Humans never see this; they get the SPA.
  */
 
@@ -16,12 +17,17 @@ import {
   LIST_COLUMNS,
   PAGE_SIZE,
   crawlerName,
+  latestStories,
+  loadChannelDirectory,
   renderChannelPage,
+  renderChannelsIndexPage,
   renderTopicPage,
   renderTopicsIndexPage,
   topicIndexGroups,
+  withLatestStories,
   withTimeout,
 } from './_lib/crawler-pages.js';
+import { frontChannelIds, REVIEWED_USER_IDS } from './_lib/feed.js';
 import { loadTopicIndex } from './_lib/topics.js';
 import { topicSlug } from '../shared/topics.js';
 import { isSafeUrl } from '../shared/article-html-policy.js';
@@ -129,6 +135,83 @@ async function channelPage(req, res, { key, bot }) {
   return res.status(200).send(html);
 }
 
+/** Longest wait for the homepage's stories, and for one read of its static file. */
+const HOME_STORIES_MS = 2500;
+const HOME_FILE_MS = 3000;
+/** The last static homepage this instance read, for when a read fails. */
+let lastHome = null;
+
+/** One read of the static homepage people get (/home.html on the CDN; functions do not have it on disk). */
+async function readHomeFile(req) {
+  // Production always reads the canonical host, never one named by the request.
+  // A preview reads itself, passing on what lets the caller through Vercel's login.
+  const headers = {};
+  let origin = SITE;
+  if (process.env.VERCEL_ENV !== 'production') {
+    origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+    for (const h of ['cookie', 'x-vercel-protection-bypass']) if (req.headers[h]) headers[h] = req.headers[h];
+  }
+  const r = await fetch(`${origin}/home.html`, { headers, redirect: 'manual', signal: AbortSignal.timeout(HOME_FILE_MS) });
+  const html = r.status === 200 ? await r.text() : '';
+  if (!html.includes(`rel="canonical" href="${SITE}/"`)) throw new Error(`static homepage: HTTP ${r.status}`);
+  return html;
+}
+
+/** The newest stories of the channels the front page lists, as people see it (feed.js). */
+async function frontPageStories() {
+  const { data, error } = await supabase.from('homepage_settings').select('*').eq('id', 1).maybeSingle();
+  if (error) throw error;
+  const channelIds = await frontChannelIds(supabase, { frontPageUserIds: data?.front_page_user_ids ?? REVIEWED_USER_IDS });
+  return latestStories(supabase, { channelIds });
+}
+
+/**
+ * The homepage for crawlers: the static page people get, plus the latest
+ * stories as links. The stories are an extra: if they fail or are slow, the
+ * answer is exactly the static page, with status 200. If the static file itself
+ * cannot be read (twice, and never before by this instance), the crawler is
+ * sent to it.
+ */
+async function homePage(req, res, { bot }) {
+  const [page, articles] = await Promise.all([
+    readHomeFile(req)
+      .catch(() => readHomeFile(req))
+      .then((html) => (lastHome = html))
+      .catch((err) => {
+        console.error('Prerender: static homepage unavailable:', err);
+        return lastHome;
+      }),
+    withTimeout(
+      frontPageStories().catch((err) => console.error('Prerender: homepage stories failed:', err)),
+      HOME_STORIES_MS
+    ),
+  ]);
+  await logBotHit(req, bot, { path: '/', article_id: null, status: page ? 200 : 302 });
+  if (!page) {
+    res.setHeader('Location', '/home.html');
+    return noStore(res).status(302).end();
+  }
+  let html = page;
+  try {
+    html = withLatestStories(page, articles);
+  } catch (err) {
+    console.error('Prerender: homepage stories failed to render:', err);
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  // Without the stories, try again after a minute.
+  res.setHeader('Cache-Control', html === page ? 'public, s-maxage=60' : 'public, s-maxage=300, stale-while-revalidate=3600');
+  return res.status(200).send(html);
+}
+
+/** The channel directory for crawlers (/channels). */
+async function channelsIndexPage(req, res, { bot }) {
+  const html = renderChannelsIndexPage({ channels: await loadChannelDirectory(supabase) });
+  await logBotHit(req, bot, { path: '/channels', article_id: null, status: 200 });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
+  return res.status(200).send(html);
+}
+
 /**
  * Topic pages for crawlers: /topics (every indexable topic) and
  * /topics/<slug> (newest 50 articles). Published only: the topic counts and
@@ -215,6 +298,10 @@ export default async function handler(req, res) {
     const shouldProcess = isDev || isTestMode || isCrawler;
 
     if (!shouldProcess) return noStore(res).status(404).end();
+
+    if (path === '/') return await homePage(req, res, { bot });
+
+    if (/^\/?channels\/?$/.test(String(path))) return await channelsIndexPage(req, res, { bot });
 
     const channelRef = String(path).match(/^\/?channels\/([^/?#]+)\/?$/);
     if (channelRef) {

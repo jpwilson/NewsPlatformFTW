@@ -1,6 +1,7 @@
 /**
  * Crawl paths: the sitemaps' article entries, the Google News sitemap, and
- * (see below) the /latest archive and the crawler HTML for channel pages.
+ * (see below) the /latest archive and the crawler HTML for the channel
+ * directory, channel pages and topic pages.
  *
  * Plain ESM with no npm imports (see SEO.md, "The October 2026 crawler
  * outage"); imported by api/index.ts as ./_lib/crawler-pages.js.
@@ -27,6 +28,9 @@ export const NEWS_WINDOW_HOURS = 48;
 /** Articles per /latest page, and on a channel's crawler page. */
 export const PAGE_SIZE = 50;
 
+/** Row limit of the whole-table scans behind the directory counts. */
+const SCAN_MAX = 2_000_000;
+
 /** Article columns the lists need (the body only feeds the excerpt). */
 export const LIST_COLUMNS = "id, slug, title, content, category, created_at, published_at";
 
@@ -34,7 +38,7 @@ export const LIST_COLUMNS = "id, slug, title, content, category, created_at, pub
 
 /**
  * Crawler and link-preview user agents. The same tokens appear in the
- * `user-agent` rewrites in vercel.json (articles and channels);
+ * `user-agent` rewrites in vercel.json (articles, channels, topics, …);
  * scripts/check-seo.mjs fails if the lists drift apart.
  */
 export const CRAWLER_TOKENS = [
@@ -42,7 +46,8 @@ export const CRAWLER_TOKENS = [
   "PerplexityBot", "Perplexity-User", "Google-Extended", "DuckAssistBot", "meta-externalagent",
   "CCBot", "Amazonbot", "Bytespider", "facebookexternalhit", "Facebot", "Twitterbot", "WhatsApp",
   "LinkedInBot", "Pinterest", "Slackbot", "TelegramBot", "Discordbot", "Applebot", "googlebot",
-  "bingbot", "yandex", "baiduspider", "duckduckbot", "Slurp",
+  "bingbot", "yandex", "baiduspider", "duckduckbot", "Slurp", "Google-InspectionTool", "GoogleOther",
+  "BraveSearchBot",
 ];
 
 const CRAWLER_RE = new RegExp(`(${CRAWLER_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
@@ -181,9 +186,9 @@ const PAGE_STYLE = `
   .np-lead a, .np-meta a, .np-more a { color: inherit; text-underline-offset: 2px; }
   .np-list { list-style: none; margin: 2rem 0 0; padding: 0; border-top: 1px solid hsl(var(--edition-border-hair, 0 0% 90%)); }
   .np-item { padding: 1.25rem 0; border-bottom: 1px solid hsl(var(--edition-border-hair, 0 0% 90%)); }
-  .np-item h2 { font-family: "Playfair Display", Georgia, serif; font-size: 1.3rem; line-height: 1.3; font-weight: 700; margin: 0; }
-  .np-item h2 a { color: inherit; text-decoration: none; }
-  .np-item h2 a:hover, .np-item h2 a:focus-visible { text-decoration: underline; }
+  .np-item h2, .np-item h3 { font-family: "Playfair Display", Georgia, serif; font-size: 1.3rem; line-height: 1.3; font-weight: 700; margin: 0; }
+  .np-item h2 a, .np-item h3 a { color: inherit; text-decoration: none; }
+  .np-item h2 a:hover, .np-item h2 a:focus-visible, .np-item h3 a:hover, .np-item h3 a:focus-visible { text-decoration: underline; }
   .np-meta { margin: .4rem 0 0; font-size: .85rem; color: hsl(var(--muted-foreground, 0 0% 40%)); }
   .np-excerpt { margin: .5rem 0 0; line-height: 1.6; }
   .np-pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin: 2.5rem 0 0; font-size: .95rem; }
@@ -191,14 +196,14 @@ const PAGE_STYLE = `
   .np-pager a:hover, .np-pager a:focus-visible { background: hsl(var(--edition-panel, 0 0% 97%)); }
   .np-pager .np-count { color: hsl(var(--muted-foreground, 0 0% 40%)); }
   .np-more { margin: 2rem 0 0; }
-  @media (max-width: 640px) { .np-page h1 { font-size: 1.85rem; } .np-item h2 { font-size: 1.15rem; } }
+  @media (max-width: 640px) { .np-page h1 { font-size: 1.85rem; } .np-item h2, .np-item h3 { font-size: 1.15rem; } }
 `;
 
 /**
  * One article in a list: a link with the title, the channel, the date and
  * a short excerpt. `channel` comes from the embed, or is passed in.
  */
-export function articleListItemHtml(article, { channel = article.channel, site = SITE } = {}) {
+export function articleListItemHtml(article, { channel = article.channel, site = SITE, heading = "h2" } = {}) {
   const ch = Array.isArray(channel) ? channel[0] : channel;
   const date = isoDate(publishedAt(article));
   const excerpt = articleExcerpt(article);
@@ -209,9 +214,9 @@ export function articleListItemHtml(article, { channel = article.channel, site =
     article.category ? escapeHtml(article.category) : "",
     date ? `<time datetime="${escapeHtml(date.toISOString())}">${escapeHtml(DATE_FMT.format(date))}</time>` : "",
   ].filter(Boolean);
-  return `<li class="np-item"><article><h2><a href="${escapeHtml(articleUrl(article, site))}">${escapeHtml(
+  return `<li class="np-item"><article><${heading}><a href="${escapeHtml(articleUrl(article, site))}">${escapeHtml(
     article.title || "Untitled"
-  )}</a></h2>${meta.length ? `<p class="np-meta">${meta.join(" · ")}</p>` : ""}${
+  )}</a></${heading}>${meta.length ? `<p class="np-meta">${meta.join(" · ")}</p>` : ""}${
     excerpt ? `<p class="np-excerpt">${escapeHtml(excerpt)}</p>` : ""
   }</article></li>`;
 }
@@ -324,6 +329,33 @@ ${pager}`;
   });
 }
 
+/* -------------------------------------------------------------- homepage */
+
+/**
+ * The newest published stories for the homepage crawlers get.
+ * @param {any} sb
+ * @param {{ channelIds?: number[] | null, limit?: number }} [opts] channelIds:
+ *   only these channels (an empty list means no stories); omitted, every channel
+ */
+export async function latestStories(sb, { channelIds = null, limit = 30 } = {}) {
+  let query = sb.from("articles").select(`${LIST_COLUMNS}, channel:channels ( id, name )`).eq("published", true);
+  if (channelIds) query = query.in("channel_id", channelIds);
+  const { data, error } = await query
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data || [];
+}
+
+/** The static homepage with a "Latest stories" list at the end of <main>; unchanged when there are none. */
+export function withLatestStories(homeHtml, articles) {
+  const end = homeHtml.lastIndexOf("</main>");
+  if (end === -1 || !articles || articles.length === 0) return homeHtml;
+  const list = articles.map((a) => articleListItemHtml(a, { heading: "h3" })).join("");
+  return `${homeHtml.slice(0, end)}<style>${PAGE_STYLE}</style><section class="mt-10"><h2 class="font-display text-2xl font-semibold">Latest stories</h2><ol class="np-list">${list}</ol><p class="np-more"><a href="${SITE}/latest">All stories on NewsPlatform</a></p></section>${homeHtml.slice(end)}`;
+}
+
 /**
  * A channel page for crawlers: name, description, the latest PAGE_SIZE
  * articles as links, ItemList JSON-LD and a canonical. Humans get the SPA.
@@ -373,6 +405,80 @@ ${list}
         ],
       },
       mainEntity: itemListJsonLd(articles, { name: `Latest from ${name}`, url: canonical, total }),
+    },
+  });
+}
+
+/**
+ * Channels with at least one published article, most articles first. Two
+ * narrow paged scans joined here: never one query per channel, which once
+ * took the API past its time limit.
+ * @returns {Promise<{ id: number, name: string, about: string, count: number, latestAt: string | null }[]>}
+ */
+export async function loadChannelDirectory(sb) {
+  const [channels, articles] = await Promise.all([
+    fetchAllRows(() => sb.from("channels").select("id, name, description").order("id"), { maxRows: SCAN_MAX }),
+    fetchAllRows(() => sb.from("articles").select("channel_id, created_at, published_at").eq("published", true).order("id"), { maxRows: SCAN_MAX }),
+  ]);
+  const stats = new Map();
+  for (const a of articles) {
+    const st = stats.get(a.channel_id) || { count: 0, latestAt: null };
+    const at = publishedAt(a);
+    st.count++;
+    if (at && (!st.latestAt || Date.parse(at) > Date.parse(st.latestAt))) st.latestAt = at;
+    stats.set(a.channel_id, st);
+  }
+  const about = (c) => deriveExcerpt(String(c.description || ""), 200).replace(/\s+([.,;:!?])/g, "$1");
+  return channels
+    .filter((c) => stats.has(c.id))
+    .map((c) => ({ id: c.id, name: String(c.name || "Channel"), about: about(c), ...stats.get(c.id) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.id - b.id);
+}
+
+/**
+ * The channel directory for crawlers: every channel with published articles.
+ * @param {{ channels: Awaited<ReturnType<typeof loadChannelDirectory>> }} input
+ */
+export function renderChannelsIndexPage({ channels }) {
+  const canonical = `${SITE}/channels`;
+  const urlOf = (c) => `${canonical}/${encodeURIComponent(c.id)}`;
+  const description = `The ${channels.length} independent channels publishing on NewsPlatform, with the number of stories and the latest story date for each.`;
+  const item = (c) => {
+    const date = isoDate(c.latestAt);
+    const latest = date ? ` · latest <time datetime="${escapeHtml(date.toISOString())}">${escapeHtml(DATE_FMT.format(date))}</time>` : "";
+    return `<li class="np-item"><h2><a href="${escapeHtml(urlOf(c))}">${escapeHtml(c.name)}</a></h2><p class="np-meta">${c.count} ${c.count === 1 ? "story" : "stories"}${latest}</p>${
+      c.about ? `<p class="np-excerpt">${escapeHtml(c.about)}</p>` : ""
+    }</li>`;
+  };
+  const list = channels.length ? `<ul class="np-list">${channels.map(item).join("")}</ul>` : `<p class="np-lead">No channels have published yet.</p>`;
+  const main = `<h1>Channels</h1>
+<p class="np-lead">${escapeHtml(description)} Also see the <a href="${SITE}/latest">latest stories</a> and all <a href="${topicUrl("")}">topics</a>.</p>
+${list}`;
+  return documentHtml({
+    title: "Channels — NewsPlatform",
+    description,
+    canonical,
+    header: SITE_HEADER_HTML,
+    main,
+    ld: {
+      "@type": "CollectionPage",
+      name: "Channels",
+      description,
+      url: canonical,
+      isPartOf: { "@type": "WebSite", name: "NewsPlatform", url: `${SITE}/` },
+      breadcrumb: {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "NewsPlatform", item: `${SITE}/` },
+          { "@type": "ListItem", position: 2, name: "Channels", item: canonical },
+        ],
+      },
+      mainEntity: {
+        "@type": "ItemList",
+        name: "Channels",
+        numberOfItems: channels.length,
+        itemListElement: channels.map((c, i) => ({ "@type": "ListItem", position: i + 1, url: urlOf(c), name: c.name })),
+      },
     },
   });
 }

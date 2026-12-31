@@ -4,8 +4,8 @@ How NewsPlatform is made readable by Google, Bing and the AI answer engines
 (ChatGPT, Claude, Gemini, Perplexity, Copilot, Grok), what to do to keep it
 that way, and the owner-only steps that still need doing.
 
-Last updated: 12 November 2026 (crawl paths, news sitemap, IndexNow pings,
-monitoring).
+Last updated: 31 December 2026 (homepage stories and channel directory for
+crawlers, app pages prerendered).
 
 ---
 
@@ -29,13 +29,18 @@ hit, and **every visitor — human or bot — gets the same HTML**. No
 user-agent sniffing, so no cloaking risk and nothing to break when a crawler
 changes its token.
 
+Since December 2026 the homepage is the one exception, see "The homepage"
+below. Its file is `home.html` for exactly this reason: an `index.html` in
+`dist/public` would win over the crawler rewrite for `/` again.
+`npm run check:seo` fails if one appears.
+
 ---
 
 ## How prerendering works
 
 ```
 vite build                 → dist/public/{index.html, assets/*}
-tsx scripts/prerender.ts   → dist/public/{index.html, about/index.html, faq/index.html, …}
+tsx scripts/prerender.ts   → dist/public/{home.html, app.html, about/index.html, faq/index.html, …}
 esbuild api/index.ts       → dist/index.js   (unchanged)
 ```
 
@@ -49,7 +54,14 @@ esbuild api/index.ts       → dist/index.js   (unchanged)
    `dist/public/<path>/index.html` with per-page `<title>`, meta description,
    absolute canonical, OG/Twitter tags, JSON-LD, and the page's full text
    inside `<div id="root">`.
-4. Writes `llms.txt`, `llms-full.txt` and `sitemap-pages.xml`.
+4. Renders the app pages `/advertise`, `/terms`, `/privacy` and `/api-docs`
+   the same way, from their own React components
+   (`scripts/lib/render-app-page.mjs`), so their text has one source. Their
+   titles and descriptions are in `client/src/content/app-pages.ts`. The API
+   docs used to be at `/api`, which answered every direct visit with a 404:
+   Vercel gives `/api` to the serverless function before any rewrite applies.
+   A redirect in `vercel.json` (redirects come first) sends it to `/api-docs`.
+5. Writes `llms.txt`, `llms-full.txt` and `sitemap-pages.xml`.
 
 React boots on top of the prerendered markup and takes over. The head tags in
 the static files carry `data-rh="true"`, so `react-helmet-async` adopts them
@@ -71,7 +83,7 @@ under `client/src` on purpose: Tailwind's content scanner only looks at
 ### Routing
 
 Three kinds of URL, three answers — no catch-all that serves everything.
-`index.html` is the prerendered **homepage**, so sending unknown or app
+`home.html` is the prerendered **homepage**, so sending unknown or app
 routes there would give `/channels`, `/profile`, article pages and every typo
 URL the homepage's canonical, title and body text.
 
@@ -83,10 +95,12 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 
 | Request | Served by |
 |---|---|
-| `/`, `/about`, `/faq`, `/compare/*`, `/alternatives`, … | static prerendered HTML (filesystem) |
+| `/` from a bot UA | `api/prerender-article.js` via rewrite: `home.html` plus the latest stories |
+| `/` for people | `home.html` via rewrite |
+| `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api-docs`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
-| `/articles/<id>/<slug>`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
+| `/articles/<id>/<slug>`, `/channels`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
 | `/media/<path>` | `api/media.js` (permanent image URLs) |
 | app routes (`/profile`, `/admin`, `/channels/<id>`, `/articles/<id>/<slug>`, … — see `shared/spa-routes.js`) | `app.html` (SPA shell) |
 | everything else | `api/not-found.js` — a real **404** with `noindex`, not the SPA shell with a 200 |
@@ -106,7 +120,7 @@ only had lowercase `googlebot`/`bingbot`, which do not match the real
 **One crawler list, two places**: `CRAWLER_TOKENS` in
 `api/_lib/crawler-pages.js` (the prerenderer asks `crawlerName()` whether it
 is talking to a crawler) and the `has.value` regex of every user-agent
-rewrite in `vercel.json` (articles, channels and topics). `npm run check:seo` fails if
+rewrite in `vercel.json` (articles, channels, topics, …). `npm run check:seo` fails if
 the rewrites do not all carry the identical regex, if its tokens differ from
 `CRAWLER_TOKENS` (case aside), or if a crawler rewrite sits after the SPA
 rewrite for the same path (it would never fire). Add a crawler in both places.
@@ -123,6 +137,22 @@ Two things the prerenderer must keep doing, both covered by
   SPA and the crawler HTML render the same thing. `<iframe>` is limited to
   YouTube/Vimeo hosts, and JSON-LD is serialised with `<`, `>` and `&`
   escaped so a headline cannot terminate the `<script>` element.
+
+### The homepage
+
+People get the static `home.html`. Crawlers get the same page with a "Latest
+stories" list at the end of `<main>`: 30 links with title, channel, date and
+excerpt (`homePage` in `api/prerender-article.js`; `latestStories` and
+`withLatestStories` in `api/_lib/crawler-pages.js`). The function reads
+`/home.html` from the CDN, because functions do not have the static files on
+disk, and the stories from the database at the same time.
+
+- Database error, or no answer within 2.5 seconds: exactly the static page,
+  status 200, cached for one minute.
+- `/home.html` cannot be read (two tries): the last copy this instance read,
+  or, if it never read one, a 302 to `/home.html`.
+
+`latestStories` takes an optional list of channel ids; none is passed today.
 
 ### Crawl paths: `/latest` and channel pages
 
@@ -145,7 +175,12 @@ articles only (the service key bypasses row-level security, so the
   for articles. It is served by the article prerender function on purpose: it
   uses the same `?path=` rewrite that is proven in production.
 
-Both pages wear the marketing pages' static header and footer.
+- **`/channels`** for crawlers (`renderChannelsIndexPage`): every channel with
+  a published article (link, plain-text description, article count, latest
+  story date), with `CollectionPage` + `ItemList` JSON-LD. Two paged scans
+  joined in memory (`loadChannelDirectory`); never one query per channel.
+
+These pages wear the marketing pages' static header and footer.
 `scripts/gen-site-shell.ts` turns `client/src/content/shell.ts` into plain
 strings in `api/_lib/site-shell.js` (the functions cannot import TypeScript),
 and `scripts/prerender.ts` writes the built stylesheet to `/site.css` under a
@@ -179,9 +214,14 @@ Crawler hits on article, channel and `/latest` pages are logged through
 
 | URL | Contents |
 |---|---|
-| `/sitemap.xml` | Home, marketing pages, `/topics` and every indexable topic (`lastmod` = its newest article), every channel and every published article. Read from the database in pages of 1,000 (one large query is silently cut at Supabase's row cap). Each article carries `lastmod` = its publish date and its cover as `image:image` (absolute `/media/` URL). |
+| `/sitemap.xml` | Home, marketing pages, `/topics` and every indexable topic (`lastmod` = its newest article), every channel with at least one published article, and every published article. Read from the database in pages of 1,000 (one large query is silently cut at Supabase's row cap). Each article carries `lastmod` = its publish date and its cover as `image:image` (absolute `/media/` URL). |
 | `/news-sitemap.xml` | Google News: published articles from the last 48 hours (at most 1,000), with `news:publication` (NewsPlatform, `en`), `news:publication_date`, `news:title` and the cover as `image:image`. Empty (but valid) when nothing was published in 48 hours. |
 | `/rss.xml`, `/channels/<id>/rss.xml` | The latest 50 articles: `description` is the excerpt (standfirst or first paragraph), `content:encoded` the full body through the server sanitiser with absolute `/media/` photo URLs, `enclosure` the cover, plus `atom:link rel="self"`. |
+
+`robots.txt` also allows, in every group, the public JSON the pages load
+(`/api/feed`, `/api/home`, `/api/topics`, `/api/channels`): Google renders the
+app, and without it saw "Stories could not be loaded". `api/index.ts` sends
+`X-Robots-Tag: noindex` on those routes, so the JSON is never a search result.
 
 `robots.txt` lists both sitemaps and, in every group, `Allow: /api/ai/`
 directly before `Disallow: /api/`, so the public AI endpoint advertised in
@@ -479,10 +519,6 @@ script at any time after that deploy.
   navigation inside the SPA to a bogus route still renders the app's
   `NotFound` component with whatever status the shell was served with; only
   the self-hosted Express path sets 404 on the shell itself.
-- **`/advertise`, `/api`, `/privacy`, `/terms`, `/channels`** are still
-  client-rendered. They are in the sitemap and Googlebot renders JS, but
-  non-JS AI fetchers see only the shell. `/advertise` is the one worth
-  prerendering next — it has real published prices.
 - **`npm run build` bundles 2.2 MB of JS** for every route including the
   marketing pages. The prerendered text is visible without it, so crawlers
   are unaffected, but LCP for humans would benefit from code-splitting the

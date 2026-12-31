@@ -15,7 +15,9 @@
  *
  * Sources of truth:
  *   - Reads are `article_views` rows: one per article per reader, written by
- *     POST /api/articles/:slug/view on a reader's first visit.
+ *     POST /api/articles/:slug/view on a reader's first visit. Crawlers are
+ *     refused there, and the page asks only after a sign of a person
+ *     (whenPresent in client/src/lib/track.ts).
  *   - `articles.view_count` is reported separately as "shown on site" because
  *     an admin can set it by hand (/api/v1/admin/articles/:id/engagement).
  *   - Sources, countries, devices, crawlers and read-through come from
@@ -77,9 +79,10 @@ const BOTS = [
   [/bingbot|BingPreview/i, "Bingbot", false],
   [/Applebot/i, "Applebot", false],
   [/DuckDuckBot/i, "DuckDuckBot", false],
-  [/YandexBot/i, "YandexBot", false],
+  [/BraveSearchBot/i, "Brave Search", false],
+  [/YandexBot|^yandex$/i, "YandexBot", false],
   [/Baiduspider/i, "Baiduspider", false],
-  [/facebookexternalhit|facebookcatalog/i, "Facebook preview", false],
+  [/facebookexternalhit|facebookcatalog|Facebot/i, "Facebook preview", false],
   [/Twitterbot/i, "X / Twitter preview", false],
   [/LinkedInBot/i, "LinkedIn preview", false],
   [/Slackbot/i, "Slack preview", false],
@@ -153,7 +156,20 @@ export function botFromUserAgent(ua) {
   return null;
 }
 
+const BOT_NAMES = new Set(BOTS.map((b) => b[1]));
 const AI_BOT_NAMES = new Set(BOTS.filter((b) => b[2]).map((b) => b[1]));
+
+/**
+ * Display name for a crawler token (`GPTBot`, as crawlerName() returns it and
+ * as older page_events rows hold it). A display name comes back unchanged:
+ * it must not reach the patterns, where "Common Crawl" is an "Other bot".
+ * A token the table does not know keeps its own name.
+ */
+export function botDisplayName(token) {
+  if (BOT_NAMES.has(token)) return token;
+  const known = BOTS.find(([re, name]) => name !== "Other bot" && re.test(token));
+  return known ? known[1] : token;
+}
 
 export function deviceFromUserAgent(ua) {
   const s = String(ua || "");
@@ -219,7 +235,8 @@ export function buildEventRow(req, fields = {}) {
   const body = req?.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
   const pick = (k) => (fields[k] !== undefined ? fields[k] : body[k]);
   const ua = header(req, "user-agent");
-  const bot = typeof fields.bot === "string" ? cleanToken(fields.bot, 60) : botFromUserAgent(ua);
+  const token = typeof fields.bot === "string" ? botDisplayName(fields.bot.trim()) : null;
+  const bot = token === null ? botFromUserAgent(ua) : BOT_NAMES.has(token) ? token : cleanToken(token, 60);
   const utm = pick("utm") && typeof pick("utm") === "object" ? pick("utm") : {};
   const slug = req?.params?.slug;
   const path =
@@ -232,7 +249,8 @@ export function buildEventRow(req, fields = {}) {
   return {
     kind,
     path,
-    article_id: posId(pick("articleId")),
+    // A crawler hit names its article in `fields` (logBotHit); a page view in its body.
+    article_id: posId(fields.article_id ?? pick("articleId")),
     channel_id: posId(pick("channelId")),
     visitor: visitorHash(req),
     user_id: posId(fields.userId),
@@ -714,7 +732,7 @@ async function buildTraffic(sb, r, paging) {
   for (const e of ev.rows) {
     if (e.kind === "bot" || e.bot) {
       botTotal++;
-      const name = e.bot || "Other bot";
+      const name = botDisplayName(e.bot || "Other bot");
       const b = bots.get(name) || { name, ai: AI_BOT_NAMES.has(name), hits: 0, errors: 0, lastSeen: null };
       b.hits++;
       if (e.status >= 400) {
@@ -776,30 +794,40 @@ async function buildTraffic(sb, r, paging) {
 
 /* --------------------------------------------------------------- routes */
 
-/** Body of POST /api/t: express.json for application/json, else read text (sendBeacon). */
-async function readBeaconBody(req) {
-  if (req.body && typeof req.body === "object" && !Array.isArray(req.body) && Object.keys(req.body).length) return req.body;
-  if (req.readableEnded || req.complete) return null;
+const BEACON_MAX = 4096;
+
+/** The unread request body as text, or null when it is over BEACON_MAX. */
+function readText(req) {
+  if (req.readableEnded) return Promise.resolve(null);
   const chunks = [];
   let size = 0;
   return new Promise((resolve) => {
-    const done = (v) => resolve(v);
-    // Over 4 KB: keep draining (so the 400 can still be sent) but drop it.
+    // Too long: keep draining (so the 400 can still be sent) but drop it.
     req.on("data", (c) => {
       size += c.length;
-      if (size <= 4096) chunks.push(c);
+      if (size <= BEACON_MAX) chunks.push(c);
     });
-    req.on("end", () => {
-      if (size > 4096) return done(null);
-      try {
-        const v = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
-        done(v && typeof v === "object" && !Array.isArray(v) ? v : null);
-      } catch {
-        done(null);
-      }
-    });
-    req.on("error", () => done(null));
+    req.on("end", () => resolve(size > BEACON_MAX ? null : Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => resolve(null));
   });
+}
+
+/**
+ * Body of POST /api/t as an object, or null. express.json has parsed
+ * application/json. sendBeacon sends the JSON as text/plain, which Vercel has
+ * already read into a string on req.body; plain Node leaves it unread.
+ */
+async function readBeaconBody(req) {
+  const given = req.body;
+  if (given && typeof given === "object" && !Array.isArray(given) && Object.keys(given).length) return given;
+  const text = typeof given === "string" ? given : await readText(req);
+  if (!text || text.length > BEACON_MAX) return null;
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -811,7 +839,8 @@ export function validateBeacon(body) {
   if (body.kind !== "view" && body.kind !== "read") return { error: 'kind must be "view" or "read"' };
   const path = cleanPath(body.path);
   if (!path) return { error: "path must be a site path starting with /" };
-  if (path.startsWith("/admin") || path.startsWith("/api")) return { error: "path not tracked" };
+  // /api-docs is a public page and counts; /api/* and the signed-in /api-keys do not.
+  if (path.startsWith("/admin") || /^\/api(-keys)?(\/|$)/.test(path)) return { error: "path not tracked" };
   const utm = body.utm && typeof body.utm === "object" && !Array.isArray(body.utm) ? body.utm : {};
   return {
     fields: {

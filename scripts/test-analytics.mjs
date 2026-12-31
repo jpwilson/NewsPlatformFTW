@@ -20,6 +20,7 @@ import { createClient } from "@supabase/supabase-js";
 import { startStubSupabase } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import * as A from "../api/_lib/analytics.js";
+import { CRAWLER_TOKENS } from "../api/_lib/crawler-pages.js";
 
 let failures = 0;
 const out = [];
@@ -285,8 +286,8 @@ section("recordPageEvent: stored row and timing");
   check("fields from the body: referrer host, utm, path", row.referrer_host === "perplexity.ai" && row.utm_source === "newsletter" && row.utm_medium === "email" && row.utm_campaign === "script" && row.path === "/articles/100/bridge", row);
   check("country, device, browser", row.country === "DE" && row.device === "mobile" && row.browser === "Safari", row);
   check("article and user ids", row.article_id === 100 && row.user_id === 2 && row.kind === "view");
-  const botRow = A.buildEventRow({ headers: { "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)" }, body: {} }, { kind: "view", path: "/articles/1/x", status: 200 });
-  check("crawler hits: kind bot with name and status", botRow.kind === "bot" && botRow.bot === "GPTBot (OpenAI)" && botRow.status === 200 && botRow.device === "bot", botRow);
+  const botRow = A.buildEventRow({ headers: { "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)" }, body: {} }, { kind: "view", path: "/articles/1/x", article_id: 1, status: 200 });
+  check("crawler hits: kind bot with name, article and status", botRow.kind === "bot" && botRow.article_id === 1 && botRow.bot === "GPTBot (OpenAI)" && botRow.status === 200 && botRow.device === "bot", botRow);
   check("own-site referrer is dropped", A.referrerHost("https://www.newsplatform.org/channels/1") === null);
   check("bad referrer is dropped", A.referrerHost("javascript:alert(1)") === null && A.referrerHost("") === null);
 
@@ -303,6 +304,29 @@ section("recordPageEvent: stored row and timing");
   const gpc = await A.recordPageEvent(sb, { headers: { ...req.headers, "sec-gpc": "1" }, body: {} }, { kind: "view", path: "/" });
   const flag = await A.recordPageEvent(sb, { headers: req.headers, body: { dnt: true } }, { kind: "view", path: "/" });
   check("Do Not Track, GPC and the client's dnt flag: nothing written", !dnt && !gpc && !flag && stub.table("page_events").length === n0);
+}
+
+section("crawler names");
+{
+  // Crawler tokens (api/_lib/crawler-pages.js) become the table's display names.
+  const written = (bot) => A.buildEventRow({ headers: {}, body: {} }, { kind: "bot", bot, path: "/", status: 200 }).bot;
+  const names = { GPTBot: "GPTBot (OpenAI)", "OAI-SearchBot": "ChatGPT search", CCBot: "Common Crawl", BraveSearchBot: "Brave Search", "Google-InspectionTool": "Googlebot", yandex: "YandexBot", Facebot: "Facebook preview", Slurp: "Slurp" };
+  for (const [token, name] of Object.entries(names)) check(`token ${token} is written as "${name}"`, written(token) === name, written(token));
+  check("no crawler token becomes \"Other bot\"", CRAWLER_TOKENS.every((t) => A.botDisplayName(t) !== "Other bot"));
+  check("display names are kept, never matched again", ["Common Crawl", "ChatGPT (user)", "Google (other)", "Other bot"].every((n) => A.botDisplayName(n) === n && written(n) === n));
+  check("Brave's crawler is recognised from its user agent", A.botFromUserAgent("Mozilla/5.0 (compatible; BraveSearchBot/1.0)") === "Brave Search");
+
+  // Rows stored before the names were mapped: counted under the display name, unchanged in the table.
+  const before = stub.table("page_events").length;
+  const raw = [["GPTBot", 200], ["GPTBot (OpenAI)", 200], ["OAI-SearchBot", 404], ["Common Crawl", 200], ["CCBot", 200], ["BraveSearchBot", 200]];
+  raw.forEach(([bot, status], i) => stub.table("page_events").push({ id: 9000 + i, ts: at("2026-11-12T05:00:00Z"), kind: "bot", path: "/", bot, status }));
+  A._resetAnalyticsState();
+  const { list } = (await A.buildAnalytics(sb, { range: "7d", tz: 0, now: NOW })).traffic.bots;
+  const row = (name) => list.find((b) => b.name === name) || {};
+  check("stored tokens and names are one crawler", row("GPTBot (OpenAI)").hits === 3 && row("Common Crawl").hits === 2 && !list.some((b) => ["GPTBot", "CCBot", "Other bot"].includes(b.name)), list);
+  check("AI crawlers count as AI, search crawlers do not", row("GPTBot (OpenAI)").ai && row("ChatGPT search").ai && row("Common Crawl").ai && row("Brave Search").ai === false && row("Googlebot").ai === false, list);
+  check("stored rows are not changed", stub.table("page_events").filter((e) => e.id >= 9000).every((e, i) => e.bot === raw[i][0]));
+  stub.table("page_events").splice(before);
 }
 
 section("beacon validation");
@@ -374,6 +398,22 @@ try {
   check("garbage: 400", r.status === 400 && count() === n);
   r = await api.request("POST", "/api/t", { headers: { ...ua, "content-type": "text/plain" }, body: JSON.stringify({ kind: "view", path: "/", pad: "x".repeat(6000) }) });
   check("oversized text body: 400", r.status === 400 && count() === n, r.status);
+  // Vercel reads the body before the app runs and hands text over as a string.
+  // Every "time spent" beacon was refused there until 31 December 2026.
+  const vercel = http.createServer((q, s) => {
+    const chunks = [];
+    q.on("data", (c) => chunks.push(c));
+    q.on("end", () => {
+      q.body = Buffer.concat(chunks).toString();
+      api.handler(q, s);
+    });
+  });
+  await new Promise((ok) => vercel.listen(0, "127.0.0.1", ok));
+  const beacon = (body) => fetch(`http://127.0.0.1:${vercel.address().port}/api/t`, { method: "POST", headers: { ...ua, "content-type": "text/plain;charset=UTF-8" }, body }).then((x) => x.status);
+  const answers = [];
+  for (const body of [JSON.stringify({ kind: "read", path: "/articles/100/bridge", articleId: 100, engagedMs: 31000, scrollPct: 70 }), "not json", "[1]", JSON.stringify({ kind: "view", path: "/", pad: "x".repeat(6000) })]) answers.push(await beacon(body));
+  await new Promise((ok) => vercel.close(ok));
+  check("the same text bodies as Vercel hands them over: 204, then 400s", answers.join() === "204,400,400,400" && count() === n + 1 && stub2.table("page_events").at(-1).engaged_ms === 31000, answers);
   const reads = proxy2.ctl.hits.length;
   await api.request("POST", "/api/t", { headers: ua, body: { kind: "view", path: "/" } });
   const newHits = proxy2.ctl.hits.slice(reads);

@@ -358,6 +358,51 @@ if (BEFORE_ROUND2) {
       body: (b) => (b.includes('<div id="root"></div>') && !/rel="canonical"/.test(b) ? [] : ["not the SPA shell"]),
     });
   }
+  await expectResponse("Googlebot  / has the latest stories", `${BASE}/`, {
+    type: /text\/html/i,
+    userAgent: GOOGLEBOT,
+    body: (b) => {
+      const links = new Set([...b.matchAll(/href="[^"]*\/articles\/(\d+)/g)].map((m) => m[1])).size;
+      const problems = links >= 10 ? [] : [`only ${links} story links (the static page without stories?)`];
+      if (!b.includes('rel="canonical" href="https://www.newsplatform.org/"')) problems.push("no homepage canonical");
+      return problems;
+    },
+  });
+  await expectResponse("browser    / is the static homepage with the app", `${BASE}/`, {
+    type: /text\/html/i,
+    userAgent: BROWSER,
+    body: (b) => (b.includes('rel="canonical" href="https://www.newsplatform.org/"') && /<script type="module"[^>]+src="\/assets\/main-/.test(b) ? [] : ["not the homepage"]),
+  });
+  await expectResponse("Googlebot  /channels", `${BASE}/channels`, {
+    type: /text\/html/i,
+    userAgent: GOOGLEBOT,
+    body: (b) => {
+      const problems = [];
+      if (!/href="[^"]*\/channels\/\d+"/.test(b)) problems.push("no channel links");
+      if (!JSON.stringify(jsonLdNodes(b).nodes).includes('"ItemList"')) problems.push("no ItemList structured data");
+      return problems;
+    },
+  });
+  // Pages whose text is in the HTML. The old /api address must lead to the API docs.
+  for (const [asked, page, words] of [
+    ["/advertise", "/advertise", 200],
+    ["/terms", "/terms", 300],
+    ["/privacy", "/privacy", 300],
+    ["/api-docs", "/api-docs", 300],
+    ["/api", "/api-docs", 300],
+  ]) {
+    await expectResponse(`browser    ${asked}${asked === page ? "" : ` leads to ${page}`}`, `${BASE}${asked}`, {
+      type: /text\/html/i,
+      userAgent: BROWSER,
+      body: (b) => {
+        const text = b.replace(/<(script|style|svg)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ");
+        const n = text.split(/\s+/).filter(Boolean).length;
+        const problems = n >= words ? [] : [`only ${n} words of text`];
+        if (!b.includes(`rel="canonical" href="https://www.newsplatform.org${page}"`)) problems.push(`canonical is not ${page}`);
+        return problems;
+      },
+    });
+  }
   await expectResponse("Googlebot  /topics", `${BASE}/topics`, {
     type: /text\/html/i,
     userAgent: GOOGLEBOT,

@@ -17,7 +17,7 @@ import {
 } from "../shared/article-media.js";
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
 import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
-import { recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
+import { botFromUserAgent, recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
 import { channelStats, registerFeedRoutes, REVIEWED_USER_IDS } from "./_lib/feed.js";
 import { loadTopicIndex, registerTopicRoutes } from "./_lib/topics.js";
 import { registerSearchRoutes } from "./_lib/search.js";
@@ -501,6 +501,14 @@ installJsonImageRewrite(app);
 
 // Analytics routes (GET /api/v1/admin/analytics, POST /api/t); see the module.
 registerAnalyticsRoutes(app, { supabase, getSupabaseUid, isAdminUser });
+
+// The public JSON robots.txt lets crawlers load, so that they can render the
+// pages: never a search result itself. JSON only; the HTML pages at
+// /channels/:id and /topics/:slug do not pass through these paths.
+app.use(["/api/feed", "/api/home", "/api/topics", "/api/channels"], (req, res, next) => {
+  res.setHeader("X-Robots-Tag", "noindex");
+  next();
+});
 
 // Feed, home, topics (round 2; contract in docs/feed-api.md). Public routes
 // there never read Authorization, so their responses are shared by the CDN.
@@ -3257,6 +3265,18 @@ app.post("/api/articles/:slug/view", async (req, res) => {
       });
     }
 
+    // Crawlers that run the page's scripts are logged as crawlers, never counted as readers.
+    if (botFromUserAgent(req.headers["user-agent"])) {
+      recordPageEvent(supabase, req, { kind: "view", articleId: article.id }).catch(() => {});
+      return res.json({
+        success: true,
+        counted: false,
+        message: "Not counted (crawler)",
+        shouldInvalidateFeeds: false,
+        view_count: article.view_count || 0,
+      });
+    }
+
     const articleId = article.id;
     const currentCount = article.view_count || 0;
     console.log(
@@ -4782,6 +4802,14 @@ app.delete("/api/v1/api-access-users/:userId", async (req, res) => {
 
 // --- Content API Helpers ---
 
+/** Warning for an article created without a valid topic; the caller is often an AI agent, so it says exactly what to do. */
+const missingCategoryWarning = (articleId: number) => ({
+  field: "categoryIds",
+  url: "",
+  reason: "category_missing",
+  message: `This article has no topic, so it is on no topic page. To fix it: GET /api/v1/content/categories, choose 1 to 3 ids, then PATCH /api/v1/content/articles/${articleId} with {"categoryIds": [<id>]}. Send categoryIds with every new article.`,
+});
+
 // Create a single article (shared logic for single and batch endpoints)
 async function createSingleArticle(
   articleData: any,
@@ -4934,6 +4962,8 @@ async function createSingleArticle(
       categoryResults.push(categoryIds[i]);
     }
   }
+
+  if (categoryResults.length === 0) warnings.push(missingCategoryWarning(article.id));
 
   // Update the category text field with the primary category name
   if (categoryIds.length > 0) {
@@ -5694,14 +5724,13 @@ app.get("/sitemap.xml", async (req, res) => {
     const articles = await fetchAllRows(() =>
       supabase
         .from("articles")
-        .select("id, slug, created_at, published_at, last_edited, images:article_images ( id, image_url, order )")
+        .select("id, slug, channel_id, created_at, published_at, last_edited, images:article_images ( id, image_url, order )")
         .eq("published", true)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
     );
-    const channels = await fetchAllRows(() =>
-      supabase.from("channels").select("id").order("id", { ascending: true })
-    );
+    // Channels with a published article only: an empty channel page is thin.
+    const channelIds = [...new Set(articles.map((a) => a.channel_id).filter((id) => id != null))].sort((a, b) => a - b);
     // Topic pages with 3+ published articles (thinner ones are noindex).
     const topics = (await loadTopicIndex(supabase)).list().filter((t) => t.indexable);
 
@@ -5720,14 +5749,14 @@ app.get("/sitemap.xml", async (req, res) => {
       `<url><loc>${SITE_BASE}/compare/medium</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
       `<url><loc>${SITE_BASE}/compare/ghost</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
       `<url><loc>${SITE_BASE}/alternatives</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
-      `<url><loc>${SITE_BASE}/api</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+      `<url><loc>${SITE_BASE}/api-docs</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
       `<url><loc>${SITE_BASE}/advertise</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
       `<url><loc>${SITE_BASE}/privacy</loc><priority>0.2</priority></url>`,
       `<url><loc>${SITE_BASE}/terms</loc><priority>0.2</priority></url>`,
     ];
-    for (const c of channels || []) {
+    for (const id of channelIds) {
       urls.push(
-        `<url><loc>${SITE_BASE}/channels/${c.id}</loc><changefreq>daily</changefreq><priority>0.6</priority></url>`
+        `<url><loc>${SITE_BASE}/channels/${id}</loc><changefreq>daily</changefreq><priority>0.6</priority></url>`
       );
     }
     for (const t of topics) {
@@ -5877,7 +5906,8 @@ app.get("/latest", async (req, res) => {
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
-    if (error) throw error;
+    // PGRST103: the page starts past the last story, which is a page that does not exist.
+    if (error && error.code !== "PGRST103") throw error;
     const path = page > 1 ? `/latest?page=${page}` : "/latest";
     if (page > 1 && (!articles || articles.length === 0)) {
       await logBotHit(req, bot, { path, article_id: null, status: 404 });

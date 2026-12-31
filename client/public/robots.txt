@@ -3,7 +3,9 @@
 # Every public page (home, marketing pages, channels, articles) is crawlable.
 # Only signed-in app surfaces, site search results (/search) and the JSON API
 # routes are disallowed, except /api/ai/, the public read-only endpoint
-# advertised to AI agents.
+# advertised to AI agents, and the public JSON the pages load to render
+# (/api/feed, /api/home, /api/topics, /api/channels). That JSON answers with
+# X-Robots-Tag: noindex, so it never becomes a search result itself.
 # Each named group repeats the disallow list, because a crawler that
 # matches a specific group ignores the `*` group entirely.
 
@@ -22,6 +24,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -40,6 +46,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -56,6 +66,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -72,6 +86,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -88,6 +106,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -104,6 +126,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -120,6 +146,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -136,6 +166,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -154,6 +188,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -170,6 +208,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -186,6 +228,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -202,6 +248,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -218,6 +268,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -234,6 +288,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -252,6 +310,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -268,6 +330,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -284,6 +350,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -300,6 +370,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -316,6 +390,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -332,6 +410,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 
@@ -348,6 +430,10 @@ Disallow: /channels/new
 Disallow: /channels/*/articles/new
 Disallow: /channels/*/subscribers
 Disallow: /search
+Allow: /api/feed
+Allow: /api/home
+Allow: /api/topics
+Allow: /api/channels
 Allow: /api/ai/
 Disallow: /api/
 

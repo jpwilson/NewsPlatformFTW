@@ -18,6 +18,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { ScrollManager } from "@/lib/scroll-restoration";
 import { useMyReactionsSync } from "@/lib/feed";
 import { SearchLauncher } from "@/components/search/search-launcher";
+import { MetaHead } from "@/components/meta-head";
+import { APP_PAGES, appPageJsonLd } from "@/content/app-pages";
 
 /** A route component that loads its page on demand (ProtectedRoute expects a plain component). */
 function lazyPage(load: () => Promise<{ default: () => JSX.Element | null }>) {
@@ -58,6 +60,23 @@ function marketingRoute(path: string) {
     return <MarketingRoutePage path={path} />;
   };
 }
+
+/** Route component of a prerendered app page: the head tags of its static HTML, then the page. */
+function prerenderedPage(path: string, Page: () => JSX.Element) {
+  const page = APP_PAGES.find((p) => p.path === path)!;
+  return function PrerenderedPage() {
+    return (
+      <>
+        <MetaHead title={page.title} description={page.description} url={path} type="website" imageUrl="/og-share.jpg" jsonLd={appPageJsonLd(page)} />
+        <Page />
+      </>
+    );
+  };
+}
+const ApiDocsRoute = prerenderedPage("/api-docs", ApiDocsPage);
+const PrivacyRoute = prerenderedPage("/privacy", PrivacyPage);
+const TermsRoute = prerenderedPage("/terms", TermsPage);
+const AdvertiseRoute = prerenderedPage("/advertise", AdvertisePage);
 
 function RouteFallback() {
   return (
@@ -165,7 +184,7 @@ function Router() {
         <Route path="/auth-callback" component={AuthCallback} />
         <Route path="/profile" component={ProfilePage} />
         <Route path="/users/:username" component={ProfilePage} />
-        <Route path="/api" component={ApiDocsPage} />
+        <Route path="/api-docs" component={ApiDocsRoute} />
         {/* Prerendered marketing pages — content lives in
             client/src/content/marketing.ts and is also emitted as static HTML
             at build time by scripts/prerender.ts. */}
@@ -178,9 +197,9 @@ function Router() {
         <Route path="/compare/medium" component={marketingRoute("/compare/medium")} />
         <Route path="/compare/ghost" component={marketingRoute("/compare/ghost")} />
         <Route path="/alternatives" component={marketingRoute("/alternatives")} />
-        <Route path="/privacy" component={PrivacyPage} />
-        <Route path="/terms" component={TermsPage} />
-        <Route path="/advertise" component={AdvertisePage} />
+        <Route path="/privacy" component={PrivacyRoute} />
+        <Route path="/terms" component={TermsRoute} />
+        <Route path="/advertise" component={AdvertiseRoute} />
         <Route path="/api-keys">
           <ApiAccessRouteGuard>
             <ApiKeysPage />

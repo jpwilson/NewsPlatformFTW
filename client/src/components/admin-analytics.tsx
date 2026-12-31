@@ -665,7 +665,9 @@ export function AdminAnalytics() {
             <span>
               A read is a real first visit: one per reader per story. The view counts shown on the site can be set by hand in
               Manage Articles, so they appear here only as "shown on site". Readers who are not signed in are counted by
-              network and browser, so people sharing a network may count as one.
+              network and browser, so people sharing a network may count as one. Crawlers and automated visits are left out.
+              Before 31 December 2026 each story could count only one signed-out read, so earlier periods look smaller than
+              they were.
             </span>
           </p>
 

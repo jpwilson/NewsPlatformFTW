@@ -6,7 +6,9 @@
  * dist/public containing the page's full text, head tags and JSON-LD — so
  * every crawler, including the AI fetchers that do not run JavaScript, gets
  * the content without any user-agent sniffing. The React app boots on top of
- * the same markup and takes over.
+ * the same markup and takes over. The app pages in
+ * client/src/content/app-pages.ts (/advertise, /terms, /privacy, /api) get the
+ * same treatment, rendered from their own React components.
  *
  * Also emits: app.html (the plain SPA shell the catch-all rewrite serves),
  * site.css (the built stylesheet under a stable name), /llms.txt and
@@ -29,7 +31,9 @@ import {
   stripTags,
   type MarketingPage,
 } from "../client/src/content/marketing";
-import { renderShellHtml } from "../client/src/content/shell";
+import { APP_PAGES, appPageJsonLd, type AppPage } from "../client/src/content/app-pages";
+import { renderFooterHtml, renderHeaderHtml, renderShellHtml } from "../client/src/content/shell";
+import { loadAppPageRenderer } from "./lib/render-app-page.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -46,9 +50,9 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Public pages that stay client-rendered but belong in the sitemap. */
-const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api", "/advertise", "/privacy", "/terms"];
+const EXTRA_SITEMAP_PATHS = ["/channels", "/topics", "/api-docs", "/advertise", "/privacy", "/terms"];
 
-function headTagsFor(page: MarketingPage): string {
+function headTagsFor(page: Pick<MarketingPage, "path" | "title" | "description">, ld: unknown): string {
   const url = `${SITE_URL}${page.path === "/" ? "/" : page.path}`;
   const image = `${SITE_URL}/og-share.jpg`;
   // data-rh marks these as react-helmet-async-managed so the app replaces them
@@ -71,9 +75,7 @@ function headTagsFor(page: MarketingPage): string {
     `<meta data-rh="true" name="twitter:description" content="${esc(page.description)}" />`,
     `<meta data-rh="true" name="twitter:image" content="${image}" />`,
     `<meta data-rh="true" name="twitter:image:alt" content="NewsPlatform: real NewsPlatform article pages on glowing glass panels, showing stories on Nvidia earnings, the Dow sell-off, Trump, Xi and Putin in Shenzhen, and Russian drone strikes on Ukraine" />`,
-    `<script data-rh="true" type="application/ld+json">${jsonLdScript(
-      pageJsonLd(page)
-    )}</script>`,
+    `<script data-rh="true" type="application/ld+json">${jsonLdScript(ld)}</script>`,
   ].join("\n    ");
 }
 
@@ -89,15 +91,22 @@ function stripTemplateHead(html: string): string {
     .replace(/<!-- Canonical site name[^>]*-->/g, "");
 }
 
-function buildPage(template: string, page: MarketingPage): string {
-  let html = stripTemplateHead(template);
-  html = html.replace("</head>", `  ${headTagsFor(page)}\n  </head>`);
-  html = html.replace(
-    '<div id="root"></div>',
-    `<div id="root">${renderShellHtml(page)}</div>`
-  );
-  return html;
+/** The app template with this head and this markup in #root (function replacers: `$` in the text is literal). */
+function fillTemplate(template: string, head: string, body: string): string {
+  return stripTemplateHead(template)
+    .replace("</head>", () => `  ${head}\n  </head>`)
+    .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
 }
+
+const buildPage = (template: string, page: MarketingPage) =>
+  fillTemplate(template, headTagsFor(page, pageJsonLd(page)), renderShellHtml(page));
+
+const buildAppPage = (template: string, page: AppPage, markup: string) =>
+  fillTemplate(
+    template,
+    headTagsFor(page, appPageJsonLd(page)),
+    `<div class="min-h-screen bg-background">${renderHeaderHtml(page.path)}<main>${markup}</main>${renderFooterHtml()}</div>`
+  );
 
 function writeFile(relPath: string, contents: string) {
   const full = path.join(OUT, relPath);
@@ -164,7 +173,7 @@ function buildLlmsTxt(): string {
     `- [Topics](${SITE_URL}/topics): every topic with its stories (${SITE_URL}/topics/<topic>, for example ${SITE_URL}/topics/technology), newest first, as plain HTML links.`
   );
   lines.push(
-    `- [Content API documentation](${SITE_URL}/api): public read-only JSON endpoint for recent articles, plus an authenticated write API.`
+    `- [Content API documentation](${SITE_URL}/api-docs): public read-only JSON endpoint for recent articles, plus an authenticated write API.`
   );
   lines.push(`- [Advertise](${SITE_URL}/advertise): sponsorship placements and published rates.`);
   lines.push("");
@@ -217,10 +226,18 @@ function buildPagesSitemap(): string {
 
 /* ------------------------------------------------------------------ main */
 
-function main() {
-  const templatePath = path.join(OUT, "index.html");
-  if (!fs.existsSync(templatePath)) {
-    throw new Error(`${templatePath} not found — run \`vite build\` first.`);
+/**
+ * The homepage is home.html, not index.html: Vercel serves a file that matches
+ * the URL before it looks at any rewrite, so with an index.html the crawler
+ * rewrite for / would never fire. vercel.json rewrites / to it for people.
+ */
+const HOME_FILE = "home.html";
+
+async function main() {
+  // Vite's index.html, or on a second run its copy (index.html is removed below).
+  const templatePath = ["index.html", "app.html"].map((f) => path.join(OUT, f)).find((f) => fs.existsSync(f));
+  if (!templatePath) {
+    throw new Error(`${OUT}/index.html not found — run \`vite build\` first.`);
   }
   const template = fs.readFileSync(templatePath, "utf8");
 
@@ -239,8 +256,17 @@ function main() {
 
   for (const page of MARKETING_PAGES) {
     const html = buildPage(template, page);
-    const rel = page.path === "/" ? "index.html" : `${page.path.replace(/^\//, "")}/index.html`;
+    const rel = page.path === "/" ? HOME_FILE : `${page.path.replace(/^\//, "")}/index.html`;
     writeFile(rel, html);
+    report.push({ url: page.path, words: wordCount(html), bytes: html.length });
+  }
+
+  fs.rmSync(path.join(OUT, "index.html"), { force: true });
+
+  const renderAppPage = await loadAppPageRenderer();
+  for (const page of APP_PAGES) {
+    const html = buildAppPage(template, page, renderAppPage(page.path));
+    writeFile(page.file, html);
     report.push({ url: page.path, words: wordCount(html), bytes: html.length });
   }
 
@@ -248,11 +274,14 @@ function main() {
   writeFile("llms-full.txt", buildLlmsFullTxt());
   writeFile("sitemap-pages.xml", buildPagesSitemap());
 
-  console.log(`\nPrerendered ${MARKETING_PAGES.length} marketing pages into dist/public:`);
+  console.log(`\nPrerendered ${report.length} pages into dist/public:`);
   for (const r of report) {
     console.log(`  ${r.url.padEnd(20)} ${String(r.words).padStart(5)} words  ${r.bytes} bytes`);
   }
   console.log("  + app.html, site.css, llms.txt, llms-full.txt, sitemap-pages.xml\n");
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

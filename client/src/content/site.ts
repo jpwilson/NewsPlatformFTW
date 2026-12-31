@@ -21,7 +21,7 @@ export const FOOTER_LINKS: { label: string; path: string }[] = [
   { label: "Channels", path: "/channels" },
   { label: "Topics", path: "/topics" },
   { label: "Latest stories", path: "/latest" },
-  { label: "Content API", path: "/api" },
+  { label: "Content API", path: "/api-docs" },
   { label: "Advertise", path: "/advertise" },
   { label: "Privacy", path: "/privacy" },
   { label: "Terms", path: "/terms" },

@@ -474,6 +474,9 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
       let result = applyOrder(applyInner(name, applyFilters(rows, params), sel, params, ctx), params.get("order"));
       const total = result.length;
       const offset = Number(params.get("offset") || 0);
+      if (prefer.includes("count=") && offset > total) {
+        return send(res, 416, { code: "PGRST103", message: "Requested range not satisfiable", details: `An offset of ${offset} was requested, but there are only ${total} rows.`, hint: null });
+      }
       const asked = params.has("limit") ? Number(params.get("limit")) : Infinity;
       // PostgREST's max-rows: no read returns more, whatever `limit` asks for.
       const limit = Math.min(asked, state.maxRows || Infinity);
