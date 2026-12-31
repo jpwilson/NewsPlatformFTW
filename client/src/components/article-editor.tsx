@@ -1487,7 +1487,7 @@ export function ArticleEditor({
             </AlertDialogTitle>
             <AlertDialogDescription>{refusal}</AlertDialogDescription>
           </AlertDialogHeader>
-          <p className="text-sm">
+          <p className="text-center text-sm sm:text-left">
             {isOnline
               ? "The story is still online as it was, and what you wrote is still here."
               : "What you wrote is still here. Save it as a draft to keep it, and publish it later."}{" "}
