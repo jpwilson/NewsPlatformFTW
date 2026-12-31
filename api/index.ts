@@ -38,6 +38,7 @@ import {
   announceArticleChange,
   deleteArticle,
   findArticle,
+  isPublishedRow,
   isValidPreviewToken,
   previewToken,
   categoryNames,
@@ -46,6 +47,28 @@ import {
   serializeArticle,
   updateArticleFields,
 } from "./_lib/article-service.js";
+import {
+  LIMITS,
+  activeApiKeys,
+  defaultUsername,
+  expiryProblem,
+  isReservedChannelName,
+  textProblem,
+  usernameProblem,
+  usernameTaken,
+} from "./_lib/account-rules.js";
+import {
+  ARTICLE_COLUMNS,
+  ARTICLE_COLUMNS_WITH_ADMIN,
+  CHANNEL_COLUMNS,
+  CHANNEL_COLUMNS_WITH_ADMIN,
+  publicArticle,
+  publicChannel,
+  withoutAdminCounts,
+} from "./_lib/public-rows.js";
+import { anonymousReader, recordReader } from "./_lib/readers.js";
+// Every console call in this file goes through the masking logger.
+import { logRequest, safeConsole as console } from "./_lib/safe-log.js";
 
 // Initialize Supabase client directly
 const supabaseUrl = process.env.SUPABASE_URL || "";
@@ -430,24 +453,6 @@ async function authenticateUser(
   return { userId: dbUser.id };
 }
 
-// Logs must never carry credentials: API keys, bearer tokens, cookies, or
-// the auth tokens some request bodies carry.
-const SECRET_HEADERS = new Set(["authorization", "x-api-key", "cookie", "set-cookie"]);
-const SECRET_BODY_KEYS = new Set(["access_token", "refresh_token", "provider_token", "password", "token"]);
-function redactHeaders(headers: any) {
-  const out: any = {};
-  for (const [k, v] of Object.entries(headers || {})) {
-    out[k] = SECRET_HEADERS.has(k.toLowerCase()) ? "[redacted]" : v;
-  }
-  return out;
-}
-function redactBody(body: any) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
-  const out: any = {};
-  for (const [k, v] of Object.entries(body)) out[k] = SECRET_BODY_KEYS.has(k) ? "[redacted]" : v;
-  return out;
-}
-
 // Create Express app
 const app = express();
 app.disable("x-powered-by");
@@ -545,55 +550,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// Verbose request logging middleware for debugging
-app.use((req, res, next) => {
-  const start = Date.now();
-  const requestId = Math.random().toString(36).substring(2, 15);
-
-  // Log request details
-  console.log(`[${requestId}] 🔍 REQUEST ${req.method} ${req.url}`);
-  console.log(`[${requestId}] Headers: ${JSON.stringify(redactHeaders(req.headers))}`);
-
-  if (Object.keys(req.query).length > 0) {
-    console.log(`[${requestId}] Query params: ${JSON.stringify(req.query)}`);
-  }
-
-  if (req.body && Object.keys(req.body).length > 0) {
-    console.log(`[${requestId}] Body: ${JSON.stringify(redactBody(req.body))}`);
-  }
-
-  // Capture response data
-  const originalSend = res.send;
-  res.send = function (body) {
-    const duration = Date.now() - start;
-
-    // Log response status
-    const status = res.statusCode;
-    const statusIcon =
-      status >= 200 && status < 300 ? "✅" : status >= 400 ? "❌" : "⚠️";
-
-    console.log(
-      `[${requestId}] ${statusIcon} RESPONSE ${status} - ${duration}ms`
-    );
-
-    // For error responses, log more details
-    if (status >= 400) {
-      try {
-        const responseBody = typeof body === "string" ? JSON.parse(body) : body;
-        console.log(
-          `[${requestId}] Error response: ${JSON.stringify(responseBody)}`
-        );
-      } catch (e) {
-        console.log(`[${requestId}] Error response: ${body}`);
-      }
-    }
-
-    return originalSend.call(this, body);
-  };
-
-  next();
-});
-
 // ===== DIRECT ROUTE IMPLEMENTATIONS =====
 
 /**
@@ -653,12 +609,8 @@ app.get("/api/user", async (req, res) => {
     }
 
     const supabaseUid = user.id;
-    console.log("User verified, Supabase UID:", supabaseUid);
-    console.log("User email:", user.email);
-    console.log("User metadata:", user.user_metadata);
 
     // Look up the user in our database
-    console.log("Looking up user in database with Supabase UID:", supabaseUid);
     const { data: dbUser, error: dbError } = await supabase
       .from("users")
       .select("id, username, description, created_at")
@@ -707,7 +659,6 @@ app.post("/api/auth/supabase-callback", async (req, res) => {
     }
 
     const supabase_uid = user.id;
-    const email = user.email || "";
 
     console.log("Supabase OAuth callback received for a verified user");
 
@@ -729,32 +680,22 @@ app.post("/api/auth/supabase-callback", async (req, res) => {
     }
 
     if (existingUser) {
-      console.log("Found existing user:", existingUser.username);
       return res.json({
         success: true,
         user: existingUser,
       });
     }
 
-    // Create a new user, username derived from the verified email
-    const baseUsername =
-      (email.split("@")[0] || "").replace(/[^a-z0-9_]/gi, "").slice(0, 30) ||
-      `user_${randomBytes(3).toString("hex")}`;
-
+    // Create a new user. The first username is neutral: usernames are public,
+    // so it is not taken from the email address.
     let newUser = null;
     let createError = null;
     for (let attempt = 0; attempt < 3 && !newUser; attempt++) {
-      const username =
-        attempt === 0
-          ? baseUsername
-          : `${baseUsername.slice(0, 25)}_${randomBytes(2).toString("hex")}`;
-      console.log("Creating new user with username:", username);
-
       ({ data: newUser, error: createError } = await supabase
         .from("users")
         .insert([
           {
-            username,
+            username: defaultUsername(),
             password: "", // No password needed
             supabase_uid,
           },
@@ -782,7 +723,6 @@ app.post("/api/auth/supabase-callback", async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Server error",
-      details: String(error),
     });
   }
 });
@@ -790,10 +730,9 @@ app.post("/api/auth/supabase-callback", async (req, res) => {
 // Channels route
 app.get("/api/channels", async (req, res) => {
   try {
-    // Fetch all channels from Supabase, including admin_subscriber_count
     const { data: channels, error } = await supabase
       .from("channels")
-      .select("*, admin_subscriber_count");
+      .select(CHANNEL_COLUMNS_WITH_ADMIN);
 
     if (error) {
       console.error("Error fetching channels:", error);
@@ -806,7 +745,7 @@ app.get("/api/channels", async (req, res) => {
     const enrichedChannels = (channels || []).map((channel) => {
       const st = stats.get(Number(channel.id)) || { subscribers: 0, articles: 0 };
       return {
-        ...channel,
+        ...withoutAdminCounts(channel),
         subscriberCount: st.subscribers + (channel.admin_subscriber_count || 0),
         articleCount: st.articles,
         userId: channel.user_id ?? null,
@@ -819,15 +758,19 @@ app.get("/api/channels", async (req, res) => {
     console.error("Error fetching channels:", error);
     res
       .status(500)
-      .json({ error: "Failed to fetch channels", details: String(error) });
+      .json({ error: "Failed to fetch channels" });
   }
 });
+
+/** The message for a channel name only an admin may use, or null. */
+async function reservedChannelName(name: unknown, uid: string): Promise<string | null> {
+  if (!isReservedChannelName(name) || (await isAdminUser(uid))) return null;
+  return "That channel name is reserved. Please choose another";
+}
 
 // Channel creation endpoint
 app.post("/api/channels", async (req, res) => {
   try {
-    console.log("Channel creation request received:", req.body);
-
     // Properly extract the authorization header
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -854,8 +797,6 @@ app.post("/api/channels", async (req, res) => {
       });
     }
 
-    console.log("Supabase auth user:", user.id);
-
     // Validate required fields
     const { name, description } = req.body;
     if (!name || !description) {
@@ -864,6 +805,11 @@ app.post("/api/channels", async (req, res) => {
         message: "Name and description are required",
       });
     }
+    const invalid =
+      textProblem("Channel name", name, LIMITS.channelName) ||
+      textProblem("Channel description", description, LIMITS.channelDescription) ||
+      (await reservedChannelName(name, user.id));
+    if (invalid) return res.status(400).json({ error: invalid, message: invalid });
 
     // The owner is the profile bound to the verified token; any userId in
     // the request body is ignored.
@@ -935,7 +881,6 @@ app.post("/api/channels", async (req, res) => {
       return res.status(500).json({
         error: "Creation Failed",
         message: "Failed to create channel",
-        details: insertError.message,
       });
     }
 
@@ -946,17 +891,15 @@ app.post("/api/channels", async (req, res) => {
       description: newChannel.description,
       userId: newChannel.user_id,
       createdAt: newChannel.created_at,
-      ...newChannel, // Include other fields as well
+      ...publicChannel(newChannel), // Include other fields as well
     };
 
-    console.log("Channel created successfully:", formattedChannel);
     res.status(201).json(formattedChannel);
   } catch (error) {
     console.error("Unexpected error in channel creation:", error);
     res.status(500).json({
       error: "Internal Server Error",
       message: "An unexpected error occurred",
-      details: error.message,
     });
   }
 });
@@ -970,8 +913,7 @@ app.get("/api/articles", async (req, res) => {
     const { data: articles, error: articlesError } = await supabase
       .from("articles")
       .select(
-        `
-        *,
+        `${ARTICLE_COLUMNS_WITH_ADMIN},
         images:article_images (
           id,
           image_url,
@@ -1041,7 +983,7 @@ app.get("/api/articles", async (req, res) => {
       if (channelIds.length > 0) {
         const { data: channels, error: channelsError } = await supabase
           .from("channels")
-          .select("*")
+          .select(CHANNEL_COLUMNS)
           .in("id", channelIds);
 
         if (channelsError) {
@@ -1205,7 +1147,7 @@ app.get("/api/articles", async (req, res) => {
       `Returning ${articles?.length || 0} articles with images and channel data`
     );
     listCacheHeaders(req, res);
-    res.json(articles || []);
+    res.json((articles || []).map(withoutAdminCounts));
   } catch (error) {
     console.error("Error in /api/articles endpoint:", error);
     res.status(500).json({ error: "Failed to fetch articles" });
@@ -1269,6 +1211,11 @@ app.post("/api/articles", async (req, res) => {
 
     if (!title || typeof title !== "string" || title.trim() === "") {
       return res.status(400).json({ error: "Title is required" });
+    }
+    const titleProblem = textProblem("Title", title, LIMITS.articleTitle);
+    if (titleProblem) return res.status(400).json({ error: titleProblem });
+    if (Array.isArray(categoryIds) && categoryIds.length > LIMITS.articleCategories) {
+      return res.status(400).json({ error: `Choose at most ${LIMITS.articleCategories} categories` });
     }
 
     if (!content || typeof content !== "string" || content.trim() === "") {
@@ -1364,7 +1311,6 @@ app.post("/api/articles", async (req, res) => {
       console.error("Error creating article:", createError);
       return res.status(500).json({
         error: "Failed to create article",
-        details: createError.message,
       });
     }
 
@@ -1463,7 +1409,7 @@ app.post("/api/articles", async (req, res) => {
     await announceArticleChange(null, article);
 
     // Return the created article
-    return res.status(201).json(article);
+    return res.status(201).json(publicArticle(article));
   } catch (error) {
     console.error("Error in create article endpoint:", error);
     return res.status(500).json({ error: "Server error" });
@@ -1474,10 +1420,6 @@ app.post("/api/articles", async (req, res) => {
 app.get("/api/articles/:id", async (req, res) => {
   try {
     const { id } = req.params;
-    console.log("====== ARTICLE LOOKUP DEBUG ======");
-    console.log("Article lookup request for:", id);
-    console.log("Request headers:", JSON.stringify(redactHeaders(req.headers), null, 2));
-
     let article;
     let error;
     let articleId: number | null = null;
@@ -1490,8 +1432,7 @@ app.get("/api/articles/:id", async (req, res) => {
       const result = await supabase
         .from("articles")
         .select(
-          `
-          *,
+          `${ARTICLE_COLUMNS_WITH_ADMIN},
           channel:channel_id (
             id,
             name,
@@ -1519,8 +1460,7 @@ app.get("/api/articles/:id", async (req, res) => {
       const result = await supabase
         .from("articles")
         .select(
-          `
-          *,
+          `${ARTICLE_COLUMNS_WITH_ADMIN},
           channel:channel_id (
             id,
             name,
@@ -1554,8 +1494,7 @@ app.get("/api/articles/:id", async (req, res) => {
           const idResult = await supabase
             .from("articles")
             .select(
-              `
-              *,
+              `${ARTICLE_COLUMNS_WITH_ADMIN},
               channel:channel_id (
                 id,
                 name,
@@ -1596,21 +1535,14 @@ app.get("/api/articles/:id", async (req, res) => {
       return res.status(404).json({ error: "Article not found" });
     }
 
-    console.log("Retrieved article:", article.id, article.title);
-    console.log("Article slug:", article.slug);
-
     // Drafts and unpublished articles are not public: only the owner, an
     // admin, or a holder of the article's preview token may read them. The
     // same 404 as a missing article, so a draft's existence is not revealed.
-    if (article.status !== "published" && !(article.status == null && article.published)) {
-      const allowed =
-        isValidPreviewToken(article.id, req.query.preview, supabaseServiceKey) ||
-        (await isOwnerOrAdmin(req, article.user_id));
-      if (!allowed) {
-        return res.status(404).json({ error: "Article not found" });
-      }
-      res.setHeader("Cache-Control", "private, no-store");
+    if (!(await mayRead(req, article))) {
+      return res.status(404).json({ error: "Article not found" });
     }
+    const isPublished = isPublishedRow(article);
+    if (!isPublished) res.setHeader("Cache-Control", "private, no-store");
 
     // Fetch categories for this article
     if (articleId) {
@@ -1655,7 +1587,6 @@ app.get("/api/articles/:id", async (req, res) => {
           return 0;
         });
 
-        console.log("Article categories:", article.categories);
       } else {
         console.log(`No categories found for article ${articleId}`);
         article.categories = [];
@@ -1677,29 +1608,25 @@ app.get("/api/articles/:id", async (req, res) => {
           imageUrl: img.image_url,
           caption: img.caption || "",
         }));
-        console.log("Article images:", article.images);
       } else {
         console.log(`No images found for article ${articleId}`);
         article.images = [];
       }
     }
 
-    console.log("====== END ARTICLE LOOKUP DEBUG ======");
-
     // Add reaction data to the response
     await enrichArticleWithReactions(article, req);
 
     // Published, no token, no preview: the CDN may share it for 60 s (a
     // token gets private, no-store: the body then carries userReaction).
-    const isPublished = !(article.status !== "published" && !(article.status == null && article.published));
     if (isPublished && req.query.preview === undefined) listCacheHeaders(req, res);
 
-    res.json(article);
+    res.json(withoutAdminCounts(article));
   } catch (error) {
     console.error("Error fetching article:", error);
     res
       .status(500)
-      .json({ error: "Failed to fetch article", details: String(error) });
+      .json({ error: "Failed to fetch article" });
   }
 });
 
@@ -1707,8 +1634,8 @@ app.get("/api/articles/:id", async (req, res) => {
 // Cards only (no bodies), cached at the edge for five minutes.
 app.get("/api/articles/:id/related", async (req, res) => {
   try {
-    const article = await findArticle(supabase, req.params.id, "id, channel_id, category, created_at, status, published");
-    if (!article) return res.status(404).json({ error: "Article not found" });
+    const article = await findArticle(supabase, req.params.id, "id, user_id, channel_id, category, created_at, status, published");
+    if (!article || !(await mayRead(req, article))) return res.status(404).json({ error: "Article not found" });
     const limit = Math.min(12, Math.max(1, parseInt(String(req.query.limit || "6"), 10) || 6));
     const cols = "id, slug, title, category, created_at, channel_id, images:article_images ( id, image_url, caption, order )";
     const published = () => supabase.from("articles").select(cols).eq("published", true).neq("id", article.id);
@@ -1753,13 +1680,26 @@ app.get("/api/articles/:id/related", async (req, res) => {
       };
     };
 
-    res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
+    res.setHeader("Cache-Control", isPublishedRow(article) ? "public, s-maxage=300, stale-while-revalidate=600" : "private, no-store");
     return res.json({ next: card(next), sameChannel: sameChannel.map(card), more: moreCards.map(card) });
   } catch (error) {
     console.error("Error in GET /api/articles/:id/related:", error);
     return res.status(500).json({ error: "Failed to fetch related articles" });
   }
 });
+
+/**
+ * Who may read an article or anything attached to it: everyone when it is
+ * published, otherwise its owner, an admin, or a holder of a preview link.
+ * `article` needs id, user_id, status and published.
+ */
+async function mayRead(req, article): Promise<boolean> {
+  return (
+    isPublishedRow(article) ||
+    isValidPreviewToken(article.id, req.query.preview, supabaseServiceKey) ||
+    (await isOwnerOrAdmin(req, article.user_id))
+  );
+}
 
 /** True when the bearer token belongs to the user `ownerId` or to an admin. */
 async function isOwnerOrAdmin(req, ownerId) {
@@ -1814,13 +1754,6 @@ async function enrichArticleWithReactions(article, req) {
       article.likes = article.like_count;
       article.dislikes = article.dislike_count;
 
-      console.log(
-        `Article ${article.id} reactions: ${userLikes} user likes + ${adminLikes} admin likes = ${article.like_count} total`
-      );
-      console.log(
-        `Article ${article.id} reactions: ${userDislikes} user dislikes + ${adminDislikes} admin dislikes = ${article.dislike_count} total`
-      );
-
       // If user is authenticated, check if they have reacted
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith("Bearer ")) {
@@ -1863,15 +1796,7 @@ async function enrichArticleWithReactions(article, req) {
 // Add session-from-hash endpoint to help with authentication
 app.post("/api/auth/session-from-hash", async (req, res) => {
   try {
-    const { access_token, refresh_token, expires_in, provider_token } =
-      req.body;
-
-    console.log("Session from hash received:", {
-      access_token: access_token ? "✓" : "✗",
-      refresh_token: refresh_token ? "✓" : "✗",
-      expires_in: expires_in ? "✓" : "✗",
-      provider_token: provider_token ? "✓" : "✗",
-    });
+    const { access_token } = req.body;
 
     if (!access_token) {
       return res.status(400).json({
@@ -1890,7 +1815,6 @@ app.post("/api/auth/session-from-hash", async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Server error",
-      details: String(error),
     });
   }
 });
@@ -1962,14 +1886,13 @@ app.get("/api/user/channels", async (req, res) => {
     // Channels owned by this user. `userId` mirrors `user_id` for the client.
     const { data: channels, error: channelsError } = await supabase
       .from("channels")
-      .select("*")
+      .select(CHANNEL_COLUMNS_WITH_ADMIN)
       .eq("user_id", dbUser.id);
 
     if (channelsError) {
       console.error("Error fetching user channels:", channelsError);
       return res.status(500).json({
         error: "Failed to fetch user channels",
-        details: channelsError,
       });
     }
 
@@ -1983,7 +1906,7 @@ app.get("/api/user/channels", async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
     return res.json(
       (channels || []).map((c) => {
-        const channel = { ...c, userId: c.user_id ?? null };
+        const channel = { ...withoutAdminCounts(c), userId: c.user_id ?? null };
         if (!stats) return channel;
         const st = stats.get(Number(c.id)) || { subscribers: 0, articles: 0 };
         return {
@@ -1997,7 +1920,6 @@ app.get("/api/user/channels", async (req, res) => {
     console.error("Error in /api/user/channels endpoint:", error);
     return res.status(500).json({
       error: "Server error",
-      details: String(error),
     });
   }
 });
@@ -2032,10 +1954,8 @@ app.get("/api/user/subscriptions", async (req, res) => {
     }
 
     const supabaseUid = userData.user.id;
-    console.log("User verified, Supabase UID:", supabaseUid);
 
     // Look up the user in our database
-    console.log("Looking up user in database with Supabase UID:", supabaseUid);
     const { data: dbUser, error: dbError } = await supabase
       .from("users")
       .select("id, username")
@@ -2059,7 +1979,6 @@ app.get("/api/user/subscriptions", async (req, res) => {
     console.error("Error in /api/user/subscriptions endpoint:", error);
     return res.status(500).json({
       error: "Server error",
-      details: String(error),
     });
   }
 });
@@ -2069,46 +1988,15 @@ async function handleUserSubscriptions(userId: number, res: any) {
   try {
     console.log(`Fetching subscriptions for user ID ${userId}...`);
 
-    // Check the available columns in the subscriptions table first
-    const { data: availableColumns, error: columnsError } = await supabase
-      .from("subscriptions")
-      .select("*")
-      .limit(1);
-
-    const createdAtColumn = "created_at";
-
-    if (columnsError) {
-      console.error("Error checking subscriptions schema:", columnsError);
-    }
-
-    // Check if created_at exists in the table structure
-    const hasCreatedAt =
-      availableColumns &&
-      availableColumns.length > 0 &&
-      createdAtColumn in availableColumns[0];
-
-    console.log(
-      `Subscriptions table ${
-        hasCreatedAt ? "has" : "does not have"
-      } created_at column`
-    );
-
-    // First get just the subscription records
-    let selectColumns = "id, channel_id";
-    if (hasCreatedAt) {
-      selectColumns += ", created_at";
-    }
-
     const { data: subscriptions, error: subsError } = await supabase
       .from("subscriptions")
-      .select(selectColumns)
+      .select("channel_id")
       .eq("user_id", userId);
 
     if (subsError) {
       console.error("Error fetching user subscriptions:", subsError);
       return res.status(500).json({
         error: "Failed to fetch user subscriptions",
-        details: subsError,
       });
     }
 
@@ -2122,18 +2010,12 @@ async function handleUserSubscriptions(userId: number, res: any) {
       `Found ${subscriptions.length} subscriptions for user ${userId}`
     );
 
-    // Extract channel IDs using type assertion to avoid TypeScript errors
-    const subscriptionsArray = subscriptions as unknown as Array<{
-      channel_id: number;
-    }>;
-    const channelIds = subscriptionsArray.map((sub) => sub.channel_id);
-
-    console.log("Subscription channel IDs:", channelIds);
+    const channelIds = [...new Set(subscriptions.map((sub) => sub.channel_id))];
 
     // Now fetch the channel data separately
     const { data: channels, error: channelsError } = await supabase
       .from("channels")
-      .select("*")
+      .select(CHANNEL_COLUMNS_WITH_ADMIN)
       .in("id", channelIds);
 
     if (channelsError) {
@@ -2143,15 +2025,15 @@ async function handleUserSubscriptions(userId: number, res: any) {
       );
       return res.status(500).json({
         error: "Failed to fetch subscription channels",
-        details: channelsError,
       });
     }
 
     console.log(`Found ${channels?.length || 0} channels for subscriptions`);
 
-    // Add subscriber count to each channel
+    // Add the subscriber total to each channel, the same number its page shows
     const enhancedChannels = await Promise.all(
-      (channels || []).map(async (channel) => {
+      (channels || []).map(async (row) => {
+        const channel = withoutAdminCounts(row);
         try {
           // Get subscriber count for this channel
           const { count, error: countError } = await supabase
@@ -2162,7 +2044,7 @@ async function handleUserSubscriptions(userId: number, res: any) {
           if (!countError) {
             return {
               ...channel,
-              subscriberCount: count || 0,
+              subscriberCount: (count || 0) + (row.admin_subscriber_count || 0),
             };
           }
           return channel;
@@ -2182,7 +2064,6 @@ async function handleUserSubscriptions(userId: number, res: any) {
     console.error("Error handling user subscriptions:", error);
     return res.status(500).json({
       error: "Server error",
-      details: String(error),
     });
   }
 }
@@ -2202,7 +2083,7 @@ app.get("/api/channels/:id", async (req, res) => {
       console.log("Looking up channel by numeric ID:", id);
       const result = await supabase
         .from("channels")
-        .select("*, admin_subscriber_count")
+        .select(CHANNEL_COLUMNS_WITH_ADMIN)
         .eq("id", parseInt(id))
         .single();
 
@@ -2213,7 +2094,7 @@ app.get("/api/channels/:id", async (req, res) => {
       console.log("Looking up channel by slug:", id);
       const result = await supabase
         .from("channels")
-        .select("*, admin_subscriber_count")
+        .select(CHANNEL_COLUMNS_WITH_ADMIN)
         .eq("slug", id)
         .single();
 
@@ -2229,7 +2110,7 @@ app.get("/api/channels/:id", async (req, res) => {
 
           const idResult = await supabase
             .from("channels")
-            .select("*, admin_subscriber_count")
+            .select(CHANNEL_COLUMNS_WITH_ADMIN)
             .eq("id", parseInt(extractedId))
             .single();
 
@@ -2248,8 +2129,6 @@ app.get("/api/channels/:id", async (req, res) => {
       console.log("Channel not found for slug or ID:", id);
       return res.status(404).json({ error: "Channel not found" });
     }
-
-    console.log("Retrieved channel:", channel.id, channel.name);
 
     // Get real subscriber count
     try {
@@ -2272,32 +2151,26 @@ app.get("/api/channels/:id", async (req, res) => {
 
       // Add subscriber count to the channel data
       channel.subscriberCount = totalCount;
-      channel.realSubscriberCount = realCount;
-
-      console.log(
-        `Channel ${channel.id} has ${realCount} real + ${adminCount} admin = ${totalCount} total subscribers`
-      );
     } catch (countError) {
       console.error(
         `Error calculating subscriber count for channel ${channel.id}:`,
         countError
       );
       channel.subscriberCount = channel.admin_subscriber_count || 0;
-      channel.realSubscriberCount = 0;
     }
 
     // Check if user is subscribed - use authenticateUser helper
     const { userId } = await authenticateUser(req);
     if (userId) {
       try {
-        const { data: subscription, error: subError } = await supabase
+        const { data: subscription } = await supabase
           .from("subscriptions")
-          .select("*")
+          .select("id")
           .eq("user_id", userId)
           .eq("channel_id", channel.id)
-          .single();
+          .limit(1);
 
-        channel.isSubscribed = !!subscription;
+        channel.isSubscribed = !!subscription?.length;
       } catch (subError) {
         console.error(
           `Error checking subscription for user ${userId} to channel ${channel.id}:`,
@@ -2309,26 +2182,12 @@ app.get("/api/channels/:id", async (req, res) => {
 
     // Transform snake_case to camelCase for the response
     const transformedChannel = {
-      ...channel,
+      ...withoutAdminCounts(channel),
       profileImage: channel.profile_image,
       bannerImage: channel.banner_image,
       userId: channel.user_id,
       createdAt: channel.created_at,
-      updatedAt: channel.updated_at,
     };
-
-    console.log(`[GET /api/channels/${id}] Raw channel from DB:`, {
-      id: channel.id,
-      name: channel.name,
-      profile_image: channel.profile_image,
-      banner_image: channel.banner_image,
-    });
-    console.log(`[GET /api/channels/${id}] Transformed response:`, {
-      id: transformedChannel.id,
-      name: transformedChannel.name,
-      profileImage: transformedChannel.profileImage,
-      bannerImage: transformedChannel.bannerImage,
-    });
 
     res.json(transformedChannel);
   } catch (error) {
@@ -2336,6 +2195,34 @@ app.get("/api/channels/:id", async (req, res) => {
     return res.status(500).json({ error: "Failed to fetch channel details" });
   }
 });
+
+/**
+ * Subscribe a user to a channel; one person is one row, however many requests
+ * arrive at once. The unique index (supabase/migrations/
+ * 20261231100000_one_subscription_per_reader.sql) refuses a second row; until
+ * it is there, the newer of two rows is taken out again here.
+ * `created` is the new row, or null when the user was already subscribed.
+ */
+async function subscribeOnce(userId: number, channelId: number) {
+  const mine = () =>
+    supabase.from("subscriptions").select("id").eq("user_id", userId).eq("channel_id", channelId).order("id", { ascending: true }).limit(1);
+
+  const { data: existing, error: lookupError } = await mine();
+  if (lookupError) return { created: null, error: lookupError };
+  if (existing?.length) return { created: null, error: null };
+
+  const { data: created, error } = await supabase
+    .from("subscriptions")
+    .insert([{ user_id: userId, channel_id: channelId }])
+    .select("id, user_id, channel_id, created_at")
+    .single();
+  if (error) return { created: null, error: error.code === "23505" ? null : error };
+
+  const { data: oldest } = await mine();
+  if (!oldest?.length || oldest[0].id === created.id) return { created, error: null };
+  await supabase.from("subscriptions").delete().eq("id", created.id);
+  return { created: null, error: null };
+}
 
 // Add subscribe/unsubscribe endpoints
 app.post("/api/channels/:id/subscribe", async (req, res) => {
@@ -2414,37 +2301,15 @@ app.post("/api/channels/:id/subscribe", async (req, res) => {
       return res.status(400).json({ error: "Invalid channel ID" });
     }
 
-    // Check if already subscribed
-    const { data: existingSub, error: subCheckError } = await supabase
-      .from("subscriptions")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("channel_id", channelId)
-      .maybeSingle();
-
-    if (subCheckError) {
-      console.error("Error checking existing subscription:", subCheckError);
-    }
-
-    if (existingSub) {
-      console.log(`User ${userId} already subscribed to channel ${channelId}`);
-      return res.json({ message: "Already subscribed" });
-    }
-
-    // Create the subscription
-    const { data, error: createError } = await supabase
-      .from("subscriptions")
-      .insert([{ user_id: userId, channel_id: channelId }])
-      .select()
-      .single();
-
+    const { created, error: createError } = await subscribeOnce(userId, channelId);
     if (createError) {
       console.error("Error creating subscription:", createError);
       return res.status(500).json({ error: "Failed to subscribe" });
     }
+    if (!created) return res.json({ message: "Already subscribed" });
 
     console.log(`User ${userId} subscribed to channel ${channelId}`);
-    return res.status(201).json(data);
+    return res.status(201).json(created);
   } catch (error) {
     console.error("Error in subscribe endpoint:", error);
     return res.status(500).json({ error: "Server error" });
@@ -2596,8 +2461,7 @@ app.get("/api/channels/:id/articles", async (req, res) => {
     const { data: articles, error } = await supabase
       .from("articles")
       .select(
-        `
-        *,
+        `${ARTICLE_COLUMNS_WITH_ADMIN},
         images:article_images (
           id,
           image_url,
@@ -2747,7 +2611,7 @@ app.get("/api/channels/:id/articles", async (req, res) => {
         }
 
         return {
-          ...article,
+          ...withoutAdminCounts(article),
           likes: article.like_count,
           dislikes: article.dislike_count,
           userReaction,
@@ -2866,7 +2730,7 @@ app.get("/api/channels/:id/drafts", async (req, res) => {
     // Verify user owns this channel
     const { data: channel, error: channelError } = await supabase
       .from("channels")
-      .select("*")
+      .select("id")
       .eq("id", channelId)
       .eq("user_id", userId)
       .single();
@@ -2883,7 +2747,7 @@ app.get("/api/channels/:id/drafts", async (req, res) => {
     // Fetch draft articles for the channel
     const { data: drafts, error } = await supabase
       .from("articles")
-      .select("*")
+      .select(ARTICLE_COLUMNS)
       .eq("channel_id", channelId)
       .eq("published", false)
       .order("created_at", { ascending: false });
@@ -2906,7 +2770,6 @@ app.patch("/api/channels/:id", async (req, res) => {
   try {
     const idParam = req.params.id;
     const { name, description, category, profileImage, bannerImage } = req.body;
-    console.log(`Updating channel with param ${idParam}:`, req.body);
 
     // Extract the Authorization header (if any)
     const authHeader = req.headers.authorization;
@@ -2980,7 +2843,7 @@ app.patch("/api/channels/:id", async (req, res) => {
     // Verify user owns this channel
     const { data: channel, error: channelError } = await supabase
       .from("channels")
-      .select("*")
+      .select("id, name, description")
       .eq("id", channelId)
       .eq("user_id", userId)
       .single();
@@ -2994,6 +2857,13 @@ app.patch("/api/channels/:id", async (req, res) => {
         .json({ error: "Not authorized to update this channel" });
     }
 
+    // Unchanged text is always accepted, however long it is
+    const invalid =
+      textProblem("Channel name", name, LIMITS.channelName, channel.name) ||
+      textProblem("Channel description", description, LIMITS.channelDescription, channel.description) ||
+      (name !== undefined && name !== channel.name ? await reservedChannelName(name, userData.user.id) : null);
+    if (invalid) return res.status(400).json({ error: invalid });
+
     // Build update object with only provided fields
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
@@ -3002,15 +2872,12 @@ app.patch("/api/channels/:id", async (req, res) => {
     if (profileImage !== undefined) updateData.profile_image = storeUrl(profileImage);
     if (bannerImage !== undefined) updateData.banner_image = storeUrl(bannerImage);
 
-    console.log(`[PATCH /api/channels/${channelId}] Request body:`, { name, description, category, profileImage, bannerImage });
-    console.log(`[PATCH /api/channels/${channelId}] Update data to send to DB:`, updateData);
-
     // Update the channel
     const { data: updatedChannel, error } = await supabase
       .from("channels")
       .update(updateData)
       .eq("id", channelId)
-      .select()
+      .select(CHANNEL_COLUMNS)
       .single();
 
     if (error) {
@@ -3019,14 +2886,6 @@ app.patch("/api/channels/:id", async (req, res) => {
     }
 
     console.log(`Channel ${channelId} updated successfully`);
-    console.log(`[PATCH /api/channels/${channelId}] Data returned from DB:`, {
-      id: updatedChannel.id,
-      name: updatedChannel.name,
-      profile_image: updatedChannel.profile_image,
-      banner_image: updatedChannel.banner_image,
-      user_id: updatedChannel.user_id,
-    });
-
     // Transform snake_case to camelCase for the response
     const transformedChannel = {
       ...updatedChannel,
@@ -3034,15 +2893,7 @@ app.patch("/api/channels/:id", async (req, res) => {
       bannerImage: updatedChannel.banner_image,
       userId: updatedChannel.user_id,
       createdAt: updatedChannel.created_at,
-      updatedAt: updatedChannel.updated_at,
     };
-
-    console.log(`[PATCH /api/channels/${channelId}] Transformed response:`, {
-      id: transformedChannel.id,
-      name: transformedChannel.name,
-      profileImage: transformedChannel.profileImage,
-      bannerImage: transformedChannel.bannerImage,
-    });
 
     return res.json(transformedChannel);
   } catch (error) {
@@ -3106,13 +2957,6 @@ app.post("/api/articles/:id/comments", async (req, res) => {
 
     // Create the comment
     const { content, parent_id } = req.body;
-    console.log("Creating comment with:", {
-      content,
-      parent_id,
-      articleId,
-      userId,
-    });
-
     if (!content || typeof content !== "string" || content.trim() === "") {
       return res.status(400).json({ error: "Comment content is required" });
     }
@@ -3153,12 +2997,10 @@ app.post("/api/articles/:id/comments", async (req, res) => {
       commentData.parent_id = parentId;
     }
 
-    console.log("Final comment data to insert:", commentData);
-
     const { data: comment, error: commentError } = await supabase
       .from("comments")
       .insert([commentData])
-      .select("*, user:user_id(id, username)")
+      .select("id, content, article_id, user_id, parent_id, created_at, user:user_id(id, username)")
       .single();
 
     if (commentError) {
@@ -3182,7 +3024,7 @@ app.get("/api/articles/:id/comments", async (req, res) => {
     // Check if article exists
     const { data: article, error: articleError } = await supabase
       .from("articles")
-      .select("id")
+      .select("id, user_id, status, published")
       .eq("id", articleId)
       .single();
 
@@ -3194,6 +3036,9 @@ app.get("/api/articles/:id/comments", async (req, res) => {
 
       console.error(`Error checking article ${articleId}:`, articleError);
       return res.status(500).json({ error: "Failed to check article" });
+    }
+    if (!(await mayRead(req, article))) {
+      return res.status(404).json({ error: "Article not found" });
     }
 
     // Fetch comments with user info: every row, in pages (one read is cut at
@@ -3246,7 +3091,7 @@ app.post("/api/articles/:slug/view", async (req, res) => {
     // Get article ID from slug
     const { data: article, error: articleError } = await supabase
       .from("articles")
-      .select("id, view_count, title, status, published")
+      .select("id, user_id, view_count, status, published")
       .eq("slug", req.params.slug)
       .single();
 
@@ -3255,8 +3100,12 @@ app.post("/api/articles/:slug/view", async (req, res) => {
       return res.status(404).json({ error: "Article not found" });
     }
 
+    if (!(await mayRead(req, article))) {
+      return res.status(404).json({ error: "Article not found" });
+    }
+
     // Views of drafts (owner, admin or preview) are not readership.
-    if (article.status !== "published" && !(article.status == null && article.published)) {
+    if (!isPublishedRow(article)) {
       return res.json({
         success: true,
         counted: false,
@@ -3280,12 +3129,8 @@ app.post("/api/articles/:slug/view", async (req, res) => {
 
     const articleId = article.id;
     const currentCount = article.view_count || 0;
-    console.log(
-      `Found article ID: ${articleId}, Title: "${article.title}", Current view_count: ${currentCount}`
-    );
 
     let userId = null;
-    let clientIdentifier = null;
 
     // Check for authenticated user
     if (req.headers.authorization) {
@@ -3305,46 +3150,17 @@ app.post("/api/articles/:slug/view", async (req, res) => {
 
         if (dbUser) {
           userId = dbUser.id;
-          clientIdentifier = `user-${userId}`;
-          console.log(`Authenticated user ID: ${userId}`);
         }
       }
     }
 
-    // Anonymous readers: a salted hash of the visitor's IP and user agent.
-    // No raw IP is stored. On Vercel the visitor IP is the first entry of
-    // x-forwarded-for (req.ip would be the proxy).
-    if (!clientIdentifier) {
-      clientIdentifier = anonymousVisitorId(req);
-    }
-
-    // Check if this view already exists (anti-gaming mechanism)
-    const { data: existingView } = await supabase
-      .from("article_views")
-      .select("*")
-      .eq("article_id", articleId)
-      .eq("client_identifier", clientIdentifier)
-      .single();
-
-    let shouldInvalidateFeeds = false;
+    // Signed-out readers are told apart by a salted hash; api/_lib/readers.js
+    // has the rules for who counts.
+    const reader = userId ? null : anonymousReader(req, articleId, supabaseServiceKey);
+    const counted = await recordReader(supabase, { articleId, userId, reader });
     let updatedViewCount = currentCount;
 
-    if (!existingView) {
-      console.log("New view detected, recording view");
-
-      // Record the view in article_views table
-      const { error: viewError } = await supabase.from("article_views").insert({
-        article_id: articleId,
-        user_id: userId,
-        client_identifier: clientIdentifier,
-        viewed_at: new Date().toISOString(),
-      });
-
-      if (viewError) {
-        console.error("Error recording view:", viewError);
-        throw viewError;
-      }
-
+    if (counted) {
       // +1 in the database (view_count = coalesce(view_count, 0) + 1), so
       // concurrent views are not lost to a read-then-write race. Admin-set
       // counts are kept: the increment starts from whatever is stored.
@@ -3363,12 +3179,6 @@ app.post("/api/articles/:slug/view", async (req, res) => {
           throw updateError;
         }
       }
-
-      shouldInvalidateFeeds = true;
-    } else {
-      console.log(
-        "View already recorded for this client, not incrementing count"
-      );
     }
 
     // Awaited (at most 250 ms; never throws): a function frozen after its answer loses the row.
@@ -3377,9 +3187,9 @@ app.post("/api/articles/:slug/view", async (req, res) => {
     // Return the current view count
     res.json({
       success: true,
-      counted: !existingView,
-      message: existingView ? "View already recorded" : "View recorded",
-      shouldInvalidateFeeds,
+      counted,
+      message: counted ? "View recorded" : "View already recorded",
+      shouldInvalidateFeeds: counted,
       view_count: updatedViewCount,
     });
   } catch (error) {
@@ -3387,15 +3197,6 @@ app.post("/api/articles/:slug/view", async (req, res) => {
     res.status(500).json({ error: "Failed to process view" });
   }
 });
-
-/** `anon-<24 hex>`: sha256(pepper + ip + user agent), pepper = sha256(service key). */
-function anonymousVisitorId(req) {
-  const first = (v) => String(Array.isArray(v) ? v[0] : v || "").split(",")[0].trim();
-  const ip = first(req.headers["x-forwarded-for"]) || first(req.headers["x-real-ip"]) || "unknown";
-  const ua = String(req.headers["user-agent"] || "");
-  const pepper = createHash("sha256").update(supabaseServiceKey || "np").digest("hex");
-  return `anon-${createHash("sha256").update(pepper + ip + ua).digest("hex").slice(0, 24)}`;
-}
 
 // Article update endpoint
 app.patch("/api/articles/:id", async (req, res) => {
@@ -3440,6 +3241,9 @@ app.patch("/api/articles/:id", async (req, res) => {
       location_lng,
     } = req.body;
 
+    const titleProblem = textProblem("Title", title, LIMITS.articleTitle, article.title);
+    if (titleProblem) return res.status(400).json({ message: titleProblem });
+
     // Construct update object with only provided fields
     const updates: any = {};
     // The slug (and so the URL) changes only when the title actually changes:
@@ -3483,7 +3287,6 @@ app.patch("/api/articles/:id", async (req, res) => {
       console.error("Error updating article:", updateError);
       return res.status(500).json({
         message: "Failed to update article",
-        details: updateError.message,
       });
     }
 
@@ -3492,7 +3295,7 @@ app.patch("/api/articles/:id", async (req, res) => {
       await replaceArticleCategories(supabase, article.id, categoryIds);
     }
 
-    return res.json(updatedArticle);
+    return res.json(publicArticle(updatedArticle));
   } catch (error) {
     console.error("Error in update article endpoint:", error);
     return res.status(500).json({ message: "Failed to update article" });
@@ -3538,15 +3341,12 @@ app.delete("/api/articles/:id", async (req, res) => {
       console.error("Error deleting article:", err);
       return res.status(500).json({
         message: "Failed to delete article",
-        error: err instanceof Error ? err.message : String(err),
-        details: err?.cause ?? err,
       });
     }
   } catch (error) {
     console.error("Error in delete article endpoint:", error);
     return res.status(500).json({
       message: "Failed to delete article",
-      error: error instanceof Error ? error.message : String(error),
     });
   }
 });
@@ -3661,6 +3461,20 @@ app.patch("/api/users/:id", async (req, res) => {
     // Extract update fields from request body
     const { description, username, profileImage, bannerImage } = req.body;
 
+    const { data: current } = await supabase
+      .from("users")
+      .select("username, description")
+      .eq("id", userId)
+      .single();
+    const nameChanged = username !== undefined && username !== current?.username;
+    const invalid =
+      textProblem("Profile text", description, LIMITS.profileText, current?.description) ||
+      (nameChanged ? usernameProblem(username) : null);
+    if (invalid) return res.status(400).json({ message: invalid });
+    if (nameChanged && (await usernameTaken(supabase, username, userId))) {
+      return res.status(409).json({ message: "That username is taken. Please choose another" });
+    }
+
     // Construct update object
     const updates: any = {};
     if (description !== undefined) updates.description = description;
@@ -3676,11 +3490,12 @@ app.patch("/api/users/:id", async (req, res) => {
       .select("id, username, description, created_at")
       .single();
 
+    if (updateError?.code === "23505") {
+      return res.status(409).json({ message: "That username is taken. Please choose another" });
+    }
     if (updateError) {
       console.error("Error updating user:", updateError);
-      return res
-        .status(500)
-        .json({ message: "Failed to update user", details: updateError });
+      return res.status(500).json({ message: "Failed to update user" });
     }
 
     return res.json(updatedUser);
@@ -3728,8 +3543,6 @@ app.get("/api/channels/:id/subscribers", async (req, res) => {
       );
       return res.status(401).json({ error: "Invalid authentication token" });
     }
-
-    console.log(`API: Token verified for user: ${userData.user.id}`);
 
     // Look up the user in our database
     const { data: dbUser, error: dbError } = await supabase
@@ -3787,7 +3600,6 @@ app.get("/api/channels/:id/subscribers", async (req, res) => {
 
       // Get user details for each subscriber
       const userIds = subscriptions.map((sub) => sub.user_id);
-      console.log(`API: Fetching details for user IDs:`, userIds);
 
       const { data: users, error: userQueryError } = await supabase
         .from("users")
@@ -3812,11 +3624,6 @@ app.get("/api/channels/:id/subscribers", async (req, res) => {
       console.log(
         `API: Returning ${subscribers.length} subscribers for channel ${channelId}`
       );
-      console.log(
-        "API: Sample subscriber data:",
-        subscribers.length > 0 ? subscribers[0] : "No subscribers"
-      );
-
       return res.json(subscribers);
     } catch (queryError) {
       console.error("API: Error in simplified subscriber query:", queryError);
@@ -3826,7 +3633,7 @@ app.get("/api/channels/:id/subscribers", async (req, res) => {
     console.error("API: Error in get channel subscribers endpoint:", error);
     return res
       .status(500)
-      .json({ error: "Server error", details: String(error) });
+      .json({ error: "Server error" });
   }
 });
 
@@ -3889,15 +3696,13 @@ app.post("/api/articles/:slug/reactions", async (req, res) => {
     // Check for existing reaction
     const { data: existingReaction } = await supabase
       .from("reactions")
-      .select("*")
+      .select("id, is_like")
       .eq("article_id", articleId)
       .eq("user_id", userId)
       .maybeSingle();
     let userReaction = isLike;
 
     if (existingReaction) {
-      console.log("Existing reaction found:", existingReaction);
-
       if (existingReaction.is_like === isLike) {
         // Remove reaction if same type
         const { error: removeError } = await supabase.rpc(
@@ -3973,20 +3778,20 @@ app.get("/api/articles/:id/reactions", async (req, res) => {
   try {
     const articleId = parseInt(req.params.id);
 
-    // Get all reactions for this article
-    const { data: reactions, error } = await supabase
-      .from("reactions")
-      .select("is_like, user_id")
-      .eq("article_id", articleId);
-
-    if (error) {
-      console.error("Error fetching reactions:", error);
-      return res.status(500).json({ error: "Failed to fetch reactions" });
+    const article = Number.isInteger(articleId)
+      ? await findArticle(supabase, articleId, "id, user_id, status, published, admin_like_count, admin_dislike_count")
+      : null;
+    if (!article || !(await mayRead(req, article))) {
+      return res.status(404).json({ error: "Article not found" });
     }
 
-    // Calculate counts
-    const likes = reactions?.filter((r) => r.is_like).length || 0;
-    const dislikes = reactions?.filter((r) => !r.is_like).length || 0;
+    // The totals every card and page shows (real reactions plus the counts set in Admin)
+    const reactions = await fetchAllRows(
+      () => supabase.from("reactions").select("is_like, user_id").eq("article_id", articleId).gt("user_id", 0).order("id"),
+      { maxRows: 1000000 }
+    );
+    const likes = reactions.filter((r) => r.is_like).length + (article.admin_like_count || 0);
+    const dislikes = reactions.filter((r) => !r.is_like).length + (article.admin_dislike_count || 0);
 
     // Get user's reaction if authenticated
     let userReaction = null;
@@ -4206,7 +4011,6 @@ app.put("/api/articles/:id/images", async (req, res) => {
 app.post("/api/articles/:id/images", async (req, res) => {
   try {
     const { userId, error: authError } = await authenticateUser(req);
-    console.log("Auth result - userId:", userId, "authError:", authError);
 
     if (authError || !userId) {
       console.log("Authentication failed");
@@ -4262,18 +4066,10 @@ app.post("/api/articles/:id/images", async (req, res) => {
       )
       .select();
 
-    console.log(
-      "Insert result - insertedImages:",
-      insertedImages,
-      "error:",
-      insertError
-    );
-
     if (insertError) {
       console.error("Error inserting image metadata:", insertError);
       return res.status(500).json({
         message: "Failed to save image metadata",
-        details: insertError,
       });
     }
 
@@ -4283,7 +4079,7 @@ app.post("/api/articles/:id/images", async (req, res) => {
     console.error("Unexpected error handling article images:", error);
     return res
       .status(500)
-      .json({ message: "Internal server error", details: error.message });
+      .json({ message: "Internal server error" });
   }
 });
 
@@ -4360,53 +4156,17 @@ app.get("/api/market/stocks", async (req, res) => {
 
 // The handler function that routes requests to our Express app
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const requestId = Math.random().toString(36).substring(2, 15);
-  const startTime = Date.now();
-
-  // Enhanced debugging for Vercel serverless environment
-  console.log(`[${requestId}] 🚀 SERVERLESS FUNCTION INVOKED`);
-  console.log(`[${requestId}] Method: ${req.method}, URL: ${req.url}`);
-  console.log(`[${requestId}] Headers: ${JSON.stringify(redactHeaders(req.headers))}`);
-  console.log(`[${requestId}] Query params: ${JSON.stringify(req.query)}`);
-  console.log(
-    `[${requestId}] Environment: Vercel=${
-      process.env.VERCEL === "1" ? "true" : "false"
-    }, NODE_ENV=${process.env.NODE_ENV}, Region=${
-      process.env.VERCEL_REGION || "unknown"
-    }`
-  );
-
-  if (req.body && Object.keys(req.body).length > 0) {
-    try {
-      console.log(`[${requestId}] Request body: ${JSON.stringify(redactBody(req.body))}`);
-    } catch (err) {
-      console.log(
-        `[${requestId}] Request body present but not JSON serializable`
-      );
-    }
-  }
-
+  logRequest(req, res);
   try {
     await app(req, res);
-    const duration = Date.now() - startTime;
-    console.log(
-      `[${requestId}] ✅ Request completed in ${duration}ms with status ${res.statusCode}`
-    );
   } catch (error) {
-    const duration = Date.now() - startTime;
-    console.error(
-      `[${requestId}] ❌ Error handling request (${duration}ms):`,
-      error
-    );
+    console.error("Error handling request:", error);
 
     // If headers haven't been sent yet, respond with error
     if (!res.headersSent) {
       res.status(500).json({
         error: "Internal Server Error",
-        message:
-          process.env.NODE_ENV === "development"
-            ? error.message
-            : "An unexpected error occurred",
+        message: "An unexpected error occurred",
       });
     }
   }
@@ -4491,7 +4251,7 @@ app.post("/api/articles/:id/toggle-status", async (req, res) => {
       }`
     );
     await announceArticleChange(article, updatedArticle);
-    return res.json(updatedArticle);
+    return res.json(publicArticle(updatedArticle));
   } catch (error) {
     console.error("Error in toggle article status endpoint:", error);
     return res.status(500).json({ message: "Server error" });
@@ -4507,11 +4267,11 @@ app.get("/api/articles/by-slug/:slug", async (req, res) => {
     // Query the database to find the article by slug
     const { data, error } = await supabase
       .from("articles")
-      .select("id")
+      .select("id, user_id, status, published")
       .eq("slug", slug)
       .single();
 
-    if (error || !data) {
+    if (error || !data || !(await mayRead(req, data))) {
       console.log("Article not found for slug:", slug);
       return res.status(404).json({ error: "Article not found" });
     }
@@ -4522,7 +4282,7 @@ app.get("/api/articles/by-slug/:slug", async (req, res) => {
     console.error("Error finding article by slug:", error);
     res
       .status(500)
-      .json({ error: "Failed to find article", details: String(error) });
+      .json({ error: "Failed to find article" });
   }
 });
 
@@ -4541,8 +4301,14 @@ app.post("/api/v1/api-keys", async (req, res) => {
     }
 
     const { name, expiresInDays } = req.body;
-    if (!name?.trim()) {
+    if (typeof name !== "string" || !name.trim()) {
       return res.status(400).json({ error: "Key name is required" });
+    }
+    const invalid = textProblem("Key name", name, LIMITS.apiKeyName) || expiryProblem(expiresInDays);
+    if (invalid) return res.status(400).json({ error: invalid });
+    const tooManyKeys = `You can have at most ${LIMITS.activeApiKeys} active API keys. Revoke one to create another`;
+    if ((await activeApiKeys(supabase, userId)).length >= LIMITS.activeApiKeys) {
+      return res.status(400).json({ error: tooManyKeys });
     }
 
     const { key, hash, prefix } = generateApiKey();
@@ -4566,6 +4332,13 @@ app.post("/api/v1/api-keys", async (req, res) => {
     if (insertError) {
       console.error("Error creating API key:", insertError);
       return res.status(500).json({ error: "Failed to create API key" });
+    }
+
+    // Requests that arrive together can each pass the check above
+    const active = await activeApiKeys(supabase, userId);
+    if (active.findIndex((k) => k.id === apiKeyRow.id) >= LIMITS.activeApiKeys) {
+      await supabase.from("api_keys").delete().eq("id", apiKeyRow.id);
+      return res.status(400).json({ error: tooManyKeys });
     }
 
     return res.status(201).json({
@@ -4784,6 +4557,21 @@ app.delete("/api/v1/api-access-users/:userId", async (req, res) => {
     }
 
     const targetUid = req.params.userId;
+
+    // The person's keys stop working first, so access never outlives the grant
+    const { data: target, error: targetError } = await supabase
+      .from("users")
+      .select("id")
+      .eq("supabase_uid", targetUid)
+      .maybeSingle();
+    const { error: keysError } = target
+      ? await supabase.from("api_keys").update({ is_revoked: true }).eq("user_id", target.id).eq("is_revoked", false)
+      : { error: targetError };
+    if (keysError) {
+      console.error("Error revoking API keys:", keysError);
+      return res.status(500).json({ error: "Failed to revoke API access" });
+    }
+
     const { error } = await supabase
       .from("api_access_users")
       .delete()
@@ -4819,6 +4607,9 @@ const unknownCategoryWarning = (ids: unknown[]) => ({
   message: `No category with id ${ids.join(", ")}. GET /api/v1/content/categories lists the ids.`,
 });
 
+/** An article the API will not create, with a message written for the caller. */
+class ArticleRefused extends Error {}
+
 // Create a single article (shared logic for single and batch endpoints)
 async function createSingleArticle(
   articleData: any,
@@ -4837,16 +4628,18 @@ async function createSingleArticle(
   } = articleData;
 
   // Validation
-  if (!title?.trim()) throw new Error("Title is required");
-  if (!content?.trim()) throw new Error("Content is required");
-  if (!channelId) throw new Error("channelId is required");
+  if (typeof title !== "string" || !title.trim()) throw new ArticleRefused("Title is required");
+  const titleProblem = textProblem("title", title, LIMITS.articleTitle);
+  if (titleProblem) throw new ArticleRefused(titleProblem);
+  if (typeof content !== "string" || !content.trim()) throw new ArticleRefused("Content is required");
+  if (!channelId) throw new ArticleRefused("channelId is required");
   const sentCategories = articleData.categoryIds ?? [];
-  if (!Array.isArray(sentCategories)) throw new Error("categoryIds must be an array of category ids");
-  if (sentCategories.length > 3) throw new Error("Maximum 3 categories allowed");
+  if (!Array.isArray(sentCategories)) throw new ArticleRefused("categoryIds must be an array of category ids");
+  if (sentCategories.length > 3) throw new ArticleRefused("Maximum 3 categories allowed");
   const imageFields = parseImageFields(articleData);
-  if (imageFields.error) throw new Error(imageFields.error);
+  if (imageFields.error) throw new ArticleRefused(imageFields.error);
   if (excerpt !== undefined && excerpt !== null && (typeof excerpt !== "string" || excerpt.length > 300)) {
-    throw new Error("excerpt must be a string of at most 300 characters");
+    throw new ArticleRefused("excerpt must be a string of at most 300 characters");
   }
 
   // Convert content to HTML (our /media URLs stored as public bucket URLs)
@@ -4861,10 +4654,10 @@ async function createSingleArticle(
     .single();
 
   if (channelError || !channel) {
-    throw new Error("Channel not found");
+    throw new ArticleRefused("Channel not found");
   }
   if (channel.user_id !== userId) {
-    throw new Error("Not authorized for this channel");
+    throw new ArticleRefused("Not authorized for this channel");
   }
 
   // Duplicate detection (same title + channel in last 24h)
@@ -4877,7 +4670,7 @@ async function createSingleArticle(
     .gte("created_at", oneDayAgo);
 
   if (existingArticles && existingArticles.length > 0) {
-    const err: any = new Error(
+    const err: any = new ArticleRefused(
       `Duplicate: "${title}" already published to this channel in the last 24 hours`
     );
     err.status = 409;
@@ -4950,9 +4743,7 @@ async function createSingleArticle(
   // Topics that exist, in the order sent; the first is primary and names the
   // article's category. The others are reported, never dropped silently.
   const wantedIds = [...new Set(sentCategories.map(Number))].filter((id) => Number.isInteger(id) && id > 0 && id <= 2147483647);
-  const names = await categoryNames(supabase, wantedIds).catch((err: any) => {
-    throw new Error(`Failed to create article: ${err?.message || "could not read the categories"}`);
-  });
+  const names = await categoryNames(supabase, wantedIds);
   const categoryIds = wantedIds.filter((id) => names.has(id));
   const unknownIds = [...new Set(sentCategories)].filter((id) => !names.has(Number(id)));
   if (unknownIds.length) warnings.push(unknownCategoryWarning(unknownIds));
@@ -4966,7 +4757,7 @@ async function createSingleArticle(
     .single();
 
   if (createError || !article) {
-    throw new Error(`Failed to create article: ${createError?.message || "Unknown error"}`);
+    throw createError || new Error("The new article was not returned");
   }
 
   // Handle categories
@@ -5091,10 +4882,13 @@ function v1CreateError(error: any) {
       },
     };
   }
-  const message = error?.message || "Server error";
+  // Anything else (the database, a bug) is logged by the route; its text stays here.
+  if (!(error instanceof ArticleRefused)) {
+    return { status: 400, body: { error: "Failed to create article. Please try again", code: "server_error" } };
+  }
+  const message = error.message;
   if (message.includes("Not authorized")) return { status: 403, body: { error: message, code: "channel_forbidden" } };
   if (message.includes("not found")) return { status: 404, body: { error: message, code: "channel_not_found" } };
-  if (message.startsWith("Failed to create article")) return { status: 400, body: { error: message, code: "server_error" } };
   return { status: 400, body: { error: message, code: "validation_failed" } };
 }
 
@@ -5160,7 +4954,9 @@ app.post("/api/v1/content/articles/batch", async (req, res) => {
         const result = await createSingleArticle(articles[i], userId);
         created.push({ index: i, ...result });
       } catch (err: any) {
-        failed.push({ index: i, title: articles[i]?.title || "Unknown", error: err.message, code: v1CreateError(err).body.code });
+        console.error("Error creating an article of a batch:", err);
+        const { body } = v1CreateError(err);
+        failed.push({ index: i, title: articles[i]?.title || "Unknown", error: body.message || body.error, code: body.code });
       }
     }
 
@@ -5202,13 +4998,13 @@ const PATCH_FIELDS = [
  * Validate a PATCH body. Returns an error message, or null.
  * Omitted fields are left alone; null clears where the docs say so.
  */
-function validateV1Patch(body: any): string | null {
+function validateV1Patch(body: any, currentTitle: string): string | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return "Request body must be a JSON object";
   if (!PATCH_FIELDS.some((f) => f !== "contentFormat" && f !== "regenerateSlug" && body[f] !== undefined) && body.regenerateSlug !== true) {
     return "No updatable fields provided";
   }
   const { title, regenerateSlug, content, contentFormat, excerpt, channelId, categoryIds, location, locationLat, locationLng, published } = body;
-  if (title !== undefined && (typeof title !== "string" || !title.trim() || title.trim().length > 300)) return "title must be a non-empty string of at most 300 characters";
+  if (title !== undefined && (typeof title !== "string" || !title.trim() || (title !== currentTitle && title.trim().length > LIMITS.articleTitle))) return "title must be a non-empty string of at most 300 characters";
   if (regenerateSlug !== undefined && typeof regenerateSlug !== "boolean") return "regenerateSlug must be a boolean";
   if (content !== undefined && (typeof content !== "string" || !content.trim())) return "content must be a non-empty string";
   if (contentFormat !== undefined && !["markdown", "html", "auto"].includes(contentFormat)) return 'contentFormat must be "markdown", "html" or "auto"';
@@ -5233,9 +5029,9 @@ app.patch("/api/v1/content/articles/:id", async (req, res) => {
     const userId = await v1Auth(req, res);
     if (!userId) return;
     const body = req.body || {};
-    const invalid = validateV1Patch(body);
     const article = await v1OwnedArticle(req, res, userId);
     if (!article) return;
+    const invalid = validateV1Patch(body, article.title);
     if (invalid) return v1Error(res, 400, "validation_failed", invalid);
     const imageFields = parseImageFields(body);
     if (imageFields.error) return v1Error(res, 400, "validation_failed", imageFields.error);
@@ -5385,7 +5181,7 @@ app.get("/api/v1/content/channels", async (req, res) => {
 
     const { data: channels, error } = await supabase
       .from("channels")
-      .select("*")
+      .select(CHANNEL_COLUMNS_WITH_ADMIN)
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
 
@@ -5674,8 +5470,13 @@ const SITE_BASE = "https://www.newsplatform.org"; // canonical host (apex 308s h
 // client/src/content/marketing.ts LAST_UPDATED_ISO).
 const PAGES_LASTMOD = "2026-12-31";
 
+/** Text without the characters XML 1.0 forbids; one of them makes a whole feed unreadable. */
+function xmlText(s: any): string {
+  return String(s || "").replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "");
+}
+
 function xmlEscape(s: any): string {
-  return String(s || "")
+  return xmlText(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -5695,7 +5496,7 @@ function imageTypeFromUrl(url: string): string {
  * absolute (feed readers have no base URL), safe inside CDATA.
  */
 function rssBodyHtml(content: any, sanitize: (html: string) => string): string {
-  const safe = rewriteStorageUrls(sanitize(String(content || "")), SITE_BASE);
+  const safe = rewriteStorageUrls(sanitize(xmlText(content)), SITE_BASE);
   return safe.replace(/(\s(?:src|href)=")\/(?!\/)/g, `$1${SITE_BASE}/`).replace(/]]>/g, "]]]]><![CDATA[>");
 }
 
@@ -6015,4 +5816,13 @@ app.get("/api/ai/latest-stories", async (req, res) => {
       error: "Failed to fetch stories" 
     });
   }
+});
+
+// Last: errors no route handled, such as a body that is not valid JSON.
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error?.status >= 400 && error.status < 500 ? error.status : error?.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500;
+  if (status === 500) console.error("Unhandled error:", error);
+  const message = status === 500 ? "Server error" : status === 413 ? "The request is too large" : "The request could not be read. Check that the body is valid JSON";
+  return res.status(status).json({ error: message, code: status === 500 ? "server_error" : "validation_failed" });
 });

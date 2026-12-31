@@ -141,7 +141,7 @@ try {
   check("draft", c.published === false && c.status === "draft");
   check("cover = images[0]", c.coverImage?.url === c.images?.[0]?.image_url, [c.coverImage, c.images?.[0]]);
   check("image URLs are permanent /media URLs", (c.images || []).every((i) => /\/media\//.test(i.image_url) && !/token=/.test(i.image_url)), c.images);
-  check("previewUrl for the draft", /\?preview=[0-9a-f]{32}$/.test(c.previewUrl || ""), c.previewUrl);
+  check("previewUrl for the draft", /\?preview=\d+\.[0-9a-f]{32}$/.test(c.previewUrl || ""), c.previewUrl);
   const originalSlug = c.slug;
 
   const page = await call("GET", `/api/articles/${articleId}?preview=${(c.previewUrl || "").split("preview=")[1]}`, { key: "" });

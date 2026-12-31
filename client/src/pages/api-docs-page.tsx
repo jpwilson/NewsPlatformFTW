@@ -200,7 +200,7 @@ export default function ApiDocsPage() {
                 <h4 className="text-sm font-semibold mb-2">Request Body</h4>
                 <CodeBlock language="json" code={`{
   "name": "My Bot",           // Required - descriptive name
-  "expiresInDays": 365        // Optional - days until expiry (null = never)
+  "expiresInDays": 365        // Optional - whole days until expiry, 1-3650 (null = never)
 }`} />
               </div>
               <div>

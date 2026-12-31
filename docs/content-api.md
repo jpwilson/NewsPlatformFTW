@@ -59,7 +59,7 @@ Fields:
 
 ## Create: POST /api/v1/content/articles
 
-Request fields, unchanged: `title`, `content`, `contentFormat`
+Request fields, unchanged: `title` (at most 300 characters), `content`, `contentFormat`
 (`"markdown"` default, `"html"`, or anything else = auto-detect), `channelId`,
 `categoryIds` (max 3, first is primary), `location`, `locationLat`,
 `locationLng`, `published` (default `true`), `images`.
@@ -130,7 +130,7 @@ curl -X POST https://www.newsplatform.org/api/v1/content/articles \
   "gallery": [],
   "excerpt": "Intro paragraph.",
   "warnings": [],
-  "previewUrl": "/articles/815/2026-11-12-spain-s-first-general-strike-in-14-years-halts-ports?preview=9f2c…"
+  "previewUrl": "/articles/815/2026-11-12-spain-s-first-general-strike-in-14-years-halts-ports?preview=1801234567.9f2c…"
 }
 ```
 
@@ -289,4 +289,5 @@ fields where noted.
 
 Drafts are not public. `GET /api/articles/:id` (what the article page uses)
 answers 404 for an unpublished article unless the request is from its owner
-or an admin, or carries `?preview=<token>` from `previewUrl`.
+or an admin, or carries `?preview=<token>` from `previewUrl`. A link works for
+30 days; reading the draft again gives a new one.

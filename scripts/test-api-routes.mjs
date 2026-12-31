@@ -356,7 +356,7 @@ section("GET /api/v1/content/articles/:id");
   check("not owned → 404", notOwned.status === 404);
   check("not owned body identical to missing", notOwned.text === missing.text && missing.json?.code === "not_found", [notOwned.text, missing.text]);
   r = await api.request("GET", "/api/v1/content/articles/300", { headers: key(OWNER_KEY) });
-  check("draft has a previewUrl", /^\/articles\/300\/2026-01-04-a-draft\?preview=[0-9a-f]{32}$/.test(r.json?.previewUrl || ""), r.json?.previewUrl);
+  check("draft has a previewUrl", /^\/articles\/300\/2026-01-04-a-draft\?preview=\d+\.[0-9a-f]{32}$/.test(r.json?.previewUrl || ""), r.json?.previewUrl);
   r = await api.request("GET", "/api/v1/content/articles/100");
   check("no key → 401 code unauthorized", r.status === 401 && r.json?.code === "unauthorized", r.json);
 }
@@ -505,14 +505,16 @@ section("drafts, preview token, views");
   check("another article's token does not matter for a published one", r.status === 200);
 
   r = await api.request("POST", "/api/articles/2026-01-04-a-draft/view", { headers: { "x-forwarded-for": "203.0.113.9" } });
-  check("draft view not counted", r.status === 200 && r.json?.counted === false && stub.table("article_views").length === 0, r.json);
+  check("draft view, anonymous → 404", r.status === 404 && stub.table("article_views").length === 0, r.json);
+  r = await api.request("POST", "/api/articles/2026-01-04-a-draft/view", { headers: owner });
+  check("draft view by the owner → not counted", r.status === 200 && r.json?.counted === false && stub.table("article_views").length === 0, r.json);
 
   r = await api.request("POST", "/api/articles/2026-01-02-original-title/view", {
     headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1", "user-agent": "Reader/1.0" },
   });
   const views = stub.table("article_views");
   check("published view counted", r.json?.counted === true && views.length === 1 && row("articles", 100).view_count === 6, r.json);
-  check("anonymous identity is anon-<24 hex>", /^anon-[0-9a-f]{24}$/.test(views[0]?.client_identifier || ""), views[0]);
+  check("anonymous identity is anon-<24 hex>-<16 hex>", /^anon-[0-9a-f]{24}-[0-9a-f]{16}$/.test(views[0]?.client_identifier || ""), views[0]);
   check("no raw IP stored", !JSON.stringify(views).includes("203.0.113.9"));
   r = await api.request("POST", "/api/articles/2026-01-02-original-title/view", {
     headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.2", "user-agent": "Reader/1.0" },

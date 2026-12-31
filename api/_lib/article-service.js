@@ -14,6 +14,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { deriveExcerpt, extractDek, sortImages } from "../../shared/article-media.js";
 import { INDEXNOW_HOST, pingIndexNow } from "./indexnow.js";
+import { safeConsole as console } from "./safe-log.js";
 
 /** A numeric id or a slug. */
 export function isNumericId(idOrSlug) {
@@ -241,20 +242,31 @@ export async function deleteArticle(sb, article, { permanent = false } = {}) {
 
 /* ------------------------------------------------------------- preview */
 
+/** How long a new preview link works. */
+export const PREVIEW_DAYS = 30;
+
+const previewMac = (text, secret) => createHmac("sha256", String(secret || "")).update(text).digest("hex").slice(0, 32);
+
 /**
- * Preview token for a non-published article: first 32 hex chars of
- * HMAC-SHA256(secret, "preview:" + id). Stateless; changes only with the key.
+ * Preview token for a non-published article: `<expiry>.<mac>`, the expiry in
+ * unix seconds and the first 32 hex chars of HMAC-SHA256(secret,
+ * "preview:" + id + ":" + expiry). Stateless.
  */
-export function previewToken(articleId, secret) {
-  return createHmac("sha256", String(secret || "")).update(`preview:${articleId}`).digest("hex").slice(0, 32);
+export function previewToken(articleId, secret, now = Date.now()) {
+  const expiry = Math.floor(now / 1000) + PREVIEW_DAYS * 86400;
+  return `${expiry}.${previewMac(`preview:${articleId}:${expiry}`, secret)}`;
 }
 
-/** Constant-time check of a ?preview= value. */
-export function isValidPreviewToken(articleId, token, secret) {
+/**
+ * Constant-time check of a ?preview= value. Links sent out before tokens
+ * had an expiry are 32 hex chars and keep working; none are issued any more.
+ */
+export function isValidPreviewToken(articleId, token, secret, now = Date.now()) {
   if (typeof token !== "string" || !secret) return false;
-  const expected = Buffer.from(previewToken(articleId, secret));
-  const given = Buffer.from(token);
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  const [, expiry, mac] = token.match(/^(?:(\d{1,12})\.)?([0-9a-f]{32})$/) || [];
+  if (!mac || (expiry && Number(expiry) * 1000 < now)) return false;
+  const expected = previewMac(`preview:${articleId}${expiry ? `:${expiry}` : ""}`, secret);
+  return timingSafeEqual(Buffer.from(mac), Buffer.from(expected));
 }
 
 /* ----------------------------------------------------------- serialise */

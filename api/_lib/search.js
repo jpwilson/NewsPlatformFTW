@@ -24,6 +24,7 @@
  */
 
 import { cardsByIds, cardsFromRows, channelList, decodeCursor, encodeCursor } from "./feed.js";
+import { safeConsole as console } from "./safe-log.js";
 import { loadTopicIndex } from "./topics.js";
 
 export const SEARCH_CACHE = "public, max-age=0, s-maxage=120, stale-while-revalidate=600";

@@ -19,6 +19,7 @@
 
 import { TOPIC_INDEXABLE_MIN, topicSlug } from "../../shared/topics.js";
 import { fetchAllRows } from "./crawler-pages.js";
+import { safeConsole as console } from "./safe-log.js";
 
 const INDEX_MS = 10 * 60_000;
 const SCAN_MAX = 2_000_000;

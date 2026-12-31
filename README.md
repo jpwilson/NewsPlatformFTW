@@ -102,6 +102,8 @@ This runs:
 
 The serverless mode is compatible with Vercel deployment and allows you to develop locally in an environment that matches the production setup.
 
+Building, and both modes above, need `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env` (see `.env.example`). `npm run dev:offline` needs neither.
+
 ## Deployment
 
 The application is configured for deployment on Vercel using the serverless architecture. The `vercel.json` file contains the routing rules and build configurations needed for proper deployment.

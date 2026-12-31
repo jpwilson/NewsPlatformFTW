@@ -87,7 +87,6 @@ type ExtendedChannel = Channel & {
   created_at?: string;
   user_id?: number;
   subscriberCount?: number;
-  realSubscriberCount?: number;
   isSubscribed?: boolean;
   bannerImage?: string | null;
   banner_image?: string | null;
