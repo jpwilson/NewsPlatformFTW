@@ -47,6 +47,9 @@ export async function loadApi({ supabaseUrl, env = {} } = {}) {
     SUPABASE_SERVICE_KEY: "test-service-key",
     SUPABASE_ANON_KEY: "test-anon-key",
     NODE_ENV: "test",
+    // Plan limits start on a date: off here, or older tests would begin to
+    // fail on that day. test-plans.mjs sets its own.
+    PLAN_LIMITS_START: "off",
     ...env,
   });
   delete process.env.VERCEL;

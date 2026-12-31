@@ -18,6 +18,7 @@ import {
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
 import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
 import { botFromUserAgent, recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
+import { checkAllowed, registerPlanRoutes, settleChannel, settlePublish } from "./_lib/plans.js";
 import { channelStats, registerFeedRoutes, REVIEWED_USER_IDS } from "./_lib/feed.js";
 import { loadTopicIndex, registerTopicRoutes } from "./_lib/topics.js";
 import { registerSearchRoutes } from "./_lib/search.js";
@@ -503,6 +504,9 @@ installJsonImageRewrite(app);
 // Analytics routes (GET /api/v1/admin/analytics, POST /api/t); see the module.
 registerAnalyticsRoutes(app, { supabase, getSupabaseUid, isAdminUser });
 
+// Plans, trials and limits (api/_lib/plans.js)
+registerPlanRoutes(app, { supabase, authenticateUser, getSupabaseUid, isAdminUser });
+
 // The public JSON robots.txt lets crawlers load, so that they can render the
 // pages: never a search result itself. JSON only; the HTML pages at
 // /channels/:id and /topics/:slug do not pass through these paths.
@@ -883,30 +887,10 @@ app.post("/api/channels", async (req, res) => {
     const numericUserId = ownerRow.id;
     console.log("Using numeric user ID:", numericUserId);
 
-    // Check if user has reached the maximum number of channels (10)
-    const { data: userChannels, error: countError } = await supabase
-      .from("channels")
-      .select("id")
-      .eq("user_id", numericUserId);
-
-    if (countError) {
-      console.error("Error checking existing channels:", countError);
-      return res.status(500).json({
-        error: "Internal Server Error",
-        message: "Failed to check existing channels",
-      });
-    }
-
-    const channelCount = userChannels ? userChannels.length : 0;
-    console.log(`User ${numericUserId} has ${channelCount} existing channels`);
-
-    if (channelCount >= 10) {
-      console.log("User has reached channel limit:", channelCount);
-      return res.status(400).json({
-        error: "Limit Exceeded",
-        message:
-          "Maximum limit reached. You cannot create more than 10 channels.",
-      });
+    // How many channels the account's plan includes
+    const channelRefusal = await checkAllowed(supabase, numericUserId, "create_channel");
+    if (channelRefusal) {
+      return res.status(channelRefusal.status).json({ error: channelRefusal.error, code: channelRefusal.code });
     }
 
     // Generate a slug from the channel name
@@ -937,6 +921,11 @@ app.post("/api/channels", async (req, res) => {
         message: "Failed to create channel",
         details: insertError.message,
       });
+    }
+
+    // Several requests at once can each pass the check above
+    if (await settleChannel(supabase, numericUserId, newChannel.id)) {
+      return res.status(403).json({ error: "You have reached the number of channels in your plan.", code: "plan_channel_limit" });
     }
 
     // Convert snake_case to camelCase for front-end consistency
@@ -1301,6 +1290,12 @@ app.post("/api/articles", async (req, res) => {
         .json({ error: "Not authorized to create article in this channel" });
     }
 
+    // Drafts can always be saved; publishing follows the plan.
+    if (published) {
+      const refusal = await checkAllowed(supabase, userId, "publish", { channelId: channelIdNumber });
+      if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
+    }
+
     // Generate a slug from the title
     const baseSlug = title
       .toLowerCase()
@@ -1354,7 +1349,7 @@ app.post("/api/articles", async (req, res) => {
     }
 
     // Create the article
-    const { data: article, error: createError } = await supabase
+    const { data: createdArticle, error: createError } = await supabase
       .from("articles")
       .insert([articleData])
       .select()
@@ -1368,6 +1363,7 @@ app.post("/api/articles", async (req, res) => {
       });
     }
 
+    const article = await settlePublish(supabase, userId, createdArticle);
     console.log(`Article created successfully with ID ${article.id}`);
 
     // Handle categories - support both single categoryId and multiple categoryIds
@@ -4465,9 +4461,13 @@ app.post("/api/articles/:id/toggle-status", async (req, res) => {
 
     // Toggle the published status
     const newStatus = article.published ? false : true;
+    if (newStatus) {
+      const refusal = await checkAllowed(supabase, userId, "publish", { channelId: article.channel_id });
+      if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
+    }
 
     // Update the article
-    const { data: updatedArticle, error: updateError } = await supabase
+    const { data: toggledArticle, error: updateError } = await supabase
       .from("articles")
       .update({
         published: newStatus,
@@ -4484,6 +4484,7 @@ app.post("/api/articles/:id/toggle-status", async (req, res) => {
         .status(500)
         .json({ message: "Failed to toggle article status" });
     }
+    const updatedArticle = await settlePublish(supabase, userId, toggledArticle);
 
     console.log(
       `Article ${article.id} toggled to ${
@@ -4539,6 +4540,8 @@ app.post("/api/v1/api-keys", async (req, res) => {
     if (authError || !userId) {
       return res.status(401).json({ error: authError || "Authentication required" });
     }
+    const refusal = await checkAllowed(supabase, userId, "use_api");
+    if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
 
     const { name, expiresInDays } = req.body;
     if (!name?.trim()) {
@@ -5102,6 +5105,14 @@ async function v1Auth(req: any, res: any): Promise<number | null> {
   const { userId, error: authError } = await authenticateRequest(req);
   if (authError || !userId) {
     v1Error(res, 401, "unauthorized", authError || "Authentication required");
+    return null;
+  }
+  // The API is part of the paid plans, which publish without a limit: this
+  // one check covers create, batch and update. It applies to a browser token
+  // too, or that would be a way around it.
+  const refusal = await checkAllowed(supabase, userId, "use_api");
+  if (refusal) {
+    v1Error(res, refusal.status, refusal.code, refusal.error);
     return null;
   }
   return userId;
@@ -5751,6 +5762,7 @@ app.get("/sitemap.xml", async (req, res) => {
       `<url><loc>${SITE_BASE}/compare/medium</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
       `<url><loc>${SITE_BASE}/compare/ghost</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
       `<url><loc>${SITE_BASE}/alternatives</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
+      `<url><loc>${SITE_BASE}/pricing</loc><lastmod>${PAGES_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>`,
       `<url><loc>${SITE_BASE}/api-docs</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
       `<url><loc>${SITE_BASE}/advertise</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
       `<url><loc>${SITE_BASE}/privacy</loc><priority>0.2</priority></url>`,

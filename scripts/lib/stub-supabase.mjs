@@ -494,8 +494,11 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
     if (req.method === "POST") {
       const items = Array.isArray(body) ? body : [body];
       const upsert = prefer.includes("resolution=merge-duplicates");
-      const inserted = items.map((item) => {
-        const existing = upsert && item.id !== undefined ? rows.find((r) => r.id === item.id) : undefined;
+      const ignore = prefer.includes("resolution=ignore-duplicates");
+      const key = params.get("on_conflict") || "id";
+      const inserted = items.flatMap((item) => {
+        const existing = (upsert || ignore) && item[key] !== undefined ? rows.find((r) => r[key] === item[key]) : undefined;
+        if (existing && ignore) return [];
         if (existing) {
           Object.assign(existing, item);
           trigger(name, existing, false);
