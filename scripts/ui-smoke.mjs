@@ -88,6 +88,7 @@ function check(name, ok, detail = "") {
   if (!ok) failures.push(`${name}${detail ? `: ${detail}` : ""}`);
   console.log(`  ${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
+const checkAs = (tag) => (name, ok, detail) => check(`${tag}: ${name}`, ok, detail);
 const shot = async (page, name, opts = {}) => {
   const file = path.join(shotsDir, `${name}.png`);
   await page.screenshot({ path: file, ...opts });
@@ -149,7 +150,7 @@ let searchFor = "black friday";
 
 // New Article opened directly, with the channel list slow: it must wait for the list,
 // not send a writer who has a channel to Create Channel.
-{
+async function newArticle() {
   const { page, context } = await newPage(viewports[1].vp);
   await signIn(page);
   await page.route("**/api/user/channels*", async (r) => {
@@ -162,9 +163,45 @@ let searchFor = "black friday";
   await context.close();
 }
 
-for (const { tag, vp } of viewports) {
-  console.log(`\n${tag} ${vp.width}x${vp.height}`);
+// A page that a script opens is not a visit; one with a person in front of it is.
+async function countsPeople() {
+  const check = checkAs("counting");
+  const open = async (path) => {
+    const { page, context } = await newPage(viewports[1].vp, { warm: false });
+    const sent = [];
+    page.on("request", (r) => r.method() === "POST" && /^\/api\/(t|articles\/[^/]+\/view)$/.test(new URL(r.url()).pathname) && sent.push(new URL(r.url()).pathname));
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    return { page, context, sent };
+  };
+  const home = await open("/");
+  await home.page.locator("[data-card-id]").first().waitFor({ timeout: 20_000 });
+  const href = await home.page.locator("[data-card-id] h2 a").first().getAttribute("href");
+  const [moved, stayed] = await Promise.all([open(href), open(href)]);
+  await Promise.all([moved, stayed].map((v) => v.page.getByRole("button", { name: /Listen to this story/ }).waitFor({ timeout: 20_000 })));
+  await moved.page.waitForTimeout(1500);
+  check("nothing is counted on load", moved.sent.length === 0 && home.sent.length === 0, [...home.sent, ...moved.sent].join(", "));
+  await Promise.all([moved, home].map((v) => v.page.mouse.move(300, 300)));
+  await moved.page.waitForTimeout(800);
+  check("the first mouse move counts the article once, and the front page", moved.sent.filter((p) => p.endsWith("/view")).length === 1 && home.sent.join() === "/api/t", [...home.sent, ...moved.sent].join(", "));
+  await stayed.page.waitForTimeout(11_000);
+  check("so does staying 10 seconds", stayed.sent.filter((p) => p.endsWith("/view")).length === 1, stayed.sent.join(", "));
+  await Promise.all([home, moved, stayed].map((v) => v.context.close()));
+}
+
+/** A signed-out reader's page; close() also checks what must hold on every page. */
+async function readerPage(check, vp) {
   const { page, context, errors, authOnPublic } = await newPage(vp);
+  const close = async () => {
+    check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+    check("public endpoints called without a token", authOnPublic.length === 0, authOnPublic.slice(0, 3).join(", "));
+    await context.close();
+  };
+  return { page, close };
+}
+
+async function homeFlow({ tag, vp }) {
+  const check = checkAs(`${tag}, home`);
+  const { page, close } = await readerPage(check, vp);
 
   // 1. Home, first screen.
   await page.goto(base + "/", { waitUntil: "domcontentloaded" });
@@ -210,6 +247,13 @@ for (const { tag, vp } of viewports) {
   await page.waitForTimeout(1600);
   const yAfter = await page.evaluate(() => Math.round(scrollY));
   check("Back restores the scroll position", Math.abs(yAfter - yBefore) <= 8, `before ${yBefore}, after ${yAfter}`);
+
+  await close();
+}
+
+async function browseFlow({ tag, vp }) {
+  const check = checkAs(`${tag}, browsing`);
+  const { page, close } = await readerPage(check, vp);
 
   // 4. Sort and filter through the UI; state lands in the URL.
   await page.goto(base + "/", { waitUntil: "domcontentloaded" });
@@ -267,6 +311,13 @@ for (const { tag, vp } of viewports) {
   check("channel page: stories from the feed", (await page.locator("[data-card-id]").count()) > 0);
   await shot(page, `channel-${tag}`);
 
+  await close();
+}
+
+async function searchFlow({ tag, vp }) {
+  const check = checkAs(`${tag}, search`);
+  const { page, close } = await readerPage(check, vp);
+
   // 9. Search: dialog by keyboard, then the results page.
   await page.goto(base + "/", { waitUntil: "domcontentloaded" });
   await page.locator("[data-card-id]").first().waitFor();
@@ -303,6 +354,13 @@ for (const { tag, vp } of viewports) {
     .catch(() => false);
   check("Esc closes search", closed);
 
+  await close();
+}
+
+async function listenFlow({ tag, vp }) {
+  const check = checkAs(`${tag}, listening`);
+  const { page, close } = await readerPage(check, vp);
+
   // 10. Article: Listen opens the player (speech or the no-voice note), never by itself.
   await page.goto(base + "/", { waitUntil: "domcontentloaded" });
   await page.locator("[data-card-id]").first().waitFor();
@@ -322,10 +380,11 @@ for (const { tag, vp } of viewports) {
   await page.getByRole("button", { name: "Close the player and stop listening" }).click();
   check("player closes", (await player.count()) === 0);
 
-  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-  check("public endpoints called without a token", authOnPublic.length === 0, authOnPublic.slice(0, 3).join(", "));
-  await context.close();
+  await close();
+}
 
+async function darkFlow({ tag, vp }) {
+  const check = checkAs(`${tag}, dark`);
   // 11. Dark mode: home and search. (Dark mode is a signed-in feature of the site: the
   // theme toggle is only offered to signed-in readers, so the offline demo reader is used.)
   const dark = await newPage(vp, { dark: true, warm: false });
@@ -343,8 +402,7 @@ for (const { tag, vp } of viewports) {
 }
 
 // 12. Signed in (offline "demo" reader): a like from a card survives a reload.
-{
-  console.log("\nsigned in (offline demo reader)");
+async function signedInFlow() {
   const { page, context, errors, authOnPublic } = await newPage({ width: 1440, height: 900 }, { warm: false });
   await signIn(page);
   await page.locator("[data-card-id]").first().waitFor();
@@ -373,6 +431,11 @@ for (const { tag, vp } of viewports) {
   check("signed in: no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   await context.close();
 }
+
+// Side by side, each in browser contexts of its own (one after the other took over 3 minutes).
+const flows = { "new article": newArticle, "signed in": signedInFlow, counting: countsPeople };
+for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
+await Promise.all(Object.entries(flows).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
 
 await browser.close();
 stopOffline();

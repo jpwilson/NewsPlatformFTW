@@ -509,6 +509,10 @@ section("drafts, preview token, views");
   r = await api.request("POST", "/api/articles/2026-01-02-original-title/view", { headers: { "x-real-ip": "198.51.100.7", "user-agent": "Other/2.0" } });
   check("x-real-ip used when there is no x-forwarded-for", r.json?.counted === true && stub.table("article_views").length === 2);
   check("count incremented in the database (increment_article_view RPC), not read-then-write", stub.log.filter((l) => l.rpc === "increment_article_view").length === 2 && row("articles", 100).view_count === 7 && !stub.log.some((l) => l.method === "PATCH" && l.table === "articles" && l.body && "view_count" in l.body), row("articles", 100).view_count);
+  r = await api.request("POST", "/api/articles/2026-01-02-original-title/view", {
+    headers: { "x-real-ip": "198.51.100.9", "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; SomeCrawler/1.0) Chrome/140.0.0.0 Safari/537.36" },
+  });
+  check("a crawler that runs the page's scripts is not a reader", r.json?.counted === false && stub.table("article_views").length === 2 && row("articles", 100).view_count === 7, r.json);
   stub.state.missingRpc = ["increment_article_view"];
   r = await api.request("POST", "/api/articles/2026-01-02-original-title/view", { headers: { "x-real-ip": "198.51.100.8", "user-agent": "Third/3.0" } });
   check("without the RPC the view is still counted (fallback update)", r.json?.counted === true && row("articles", 100).view_count === 8, row("articles", 100).view_count);

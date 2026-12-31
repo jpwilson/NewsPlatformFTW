@@ -17,7 +17,7 @@ import {
 } from "../shared/article-media.js";
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
 import { ingestArticleMedia, parseImageFields } from "./_lib/image-ingest.js";
-import { recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
+import { botFromUserAgent, recordPageEvent, registerAnalyticsRoutes } from "./_lib/analytics.js";
 import { channelStats, registerFeedRoutes, REVIEWED_USER_IDS } from "./_lib/feed.js";
 import { loadTopicIndex, registerTopicRoutes } from "./_lib/topics.js";
 import { registerSearchRoutes } from "./_lib/search.js";
@@ -3260,6 +3260,18 @@ app.post("/api/articles/:slug/view", async (req, res) => {
         success: true,
         counted: false,
         message: "Not counted (article is not published)",
+        shouldInvalidateFeeds: false,
+        view_count: article.view_count || 0,
+      });
+    }
+
+    // Crawlers that run the page's scripts are logged as crawlers, never counted as readers.
+    if (botFromUserAgent(req.headers["user-agent"])) {
+      recordPageEvent(supabase, req, { kind: "view", articleId: article.id }).catch(() => {});
+      return res.json({
+        success: true,
+        counted: false,
+        message: "Not counted (crawler)",
         shouldInvalidateFeeds: false,
         view_count: article.view_count || 0,
       });

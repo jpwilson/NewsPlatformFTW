@@ -15,7 +15,9 @@
  *
  * Sources of truth:
  *   - Reads are `article_views` rows: one per article per reader, written by
- *     POST /api/articles/:slug/view on a reader's first visit.
+ *     POST /api/articles/:slug/view on a reader's first visit. Crawlers are
+ *     refused there, and the page asks only after a sign of a person
+ *     (whenPresent in client/src/lib/track.ts).
  *   - `articles.view_count` is reported separately as "shown on site" because
  *     an admin can set it by hand (/api/v1/admin/articles/:id/engagement).
  *   - Sources, countries, devices, crawlers and read-through come from
