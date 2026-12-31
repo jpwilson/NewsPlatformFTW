@@ -72,7 +72,7 @@ export async function apiRequest(method: string, path: string, body?: object) {
     const requestOptions: RequestInit = { method, headers };
     
     if (accessToken) {
-      console.log(`[apiRequest] Auth token present (${accessToken.substring(0, 8)}...)`);
+      console.log(`[apiRequest] Auth token present`);
       headers['Authorization'] = `Bearer ${accessToken}`;
     } else {
       console.log('[apiRequest] No auth token available');
@@ -135,7 +135,7 @@ export const getQueryFn: <T>(options: {
     const url = queryKey[0] as string;
     if (session?.access_token) {
       headers["Authorization"] = `Bearer ${session.access_token}`;
-      console.log(`Query ${url} - Auth token present (${session.access_token.substring(0, 10)}...)`);
+      console.log(`Query ${url} - Auth token present`);
     } else {
       console.warn(`Query ${url} - No auth token available`);
     }

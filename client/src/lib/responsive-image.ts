@@ -79,31 +79,16 @@ export function responsiveImage(url: string, sizes: string): ResponsiveImage {
 /** Body images are drawn at most 720 px wide (the reading column). */
 export const BODY_IMAGE_SIZES = "(max-width: 752px) 100vw, 720px";
 
-const decodeAttr = (s: string) =>
-  s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-const encodeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-
 /**
- * Adds lazy loading, async decoding and (for Wikimedia photos) `srcset` + `sizes` to
- * every <img> in already-sanitised article HTML. Only these attributes are added, never
- * changed or removed, so running it twice gives the same result.
+ * The attributes a body <img> gets on top of its own: lazy loading, async decoding and,
+ * for Wikimedia photos, `srcset` + `sizes`. The sanitiser sets them on the element
+ * (lib/sanitize-article-html.ts); article HTML is never edited as text.
  */
-export function enhanceBodyImages(html: string): string {
-  if (!html || html.indexOf("<img") === -1) return html;
-  return html.replace(/<img\b([^>]*?)(\s*\/?)>/gi, (tag, attrs: string, close: string) => {
-    const has = (name: string) => new RegExp(`\\s${name}\\s*=`, "i").test(attrs);
-    let extra = "";
-    if (!has("loading")) extra += ' loading="lazy"';
-    if (!has("decoding")) extra += ' decoding="async"';
-    if (!has("srcset")) {
-      const src = attrs.match(/\ssrc\s*=\s*("([^"]*)"|'([^']*)')/i);
-      const raw = src ? decodeAttr(src[2] ?? src[3] ?? "") : "";
-      const set = wikimediaSrcSet(raw);
-      if (set) {
-        extra += ` srcset="${encodeAttr(set)}"`;
-        if (!has("sizes")) extra += ` sizes="${BODY_IMAGE_SIZES}"`;
-      }
-    }
-    return extra ? `<img${attrs}${extra}${close}>` : tag;
-  });
+export function bodyImageAttrs(src: string): Record<string, string> {
+  const srcset = wikimediaSrcSet(src);
+  return {
+    loading: "lazy",
+    decoding: "async",
+    ...(srcset ? { srcset, sizes: BODY_IMAGE_SIZES } : {}),
+  };
 }

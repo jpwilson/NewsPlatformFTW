@@ -34,6 +34,7 @@ import {
   deriveExcerpt,
   readMinutes,
   sortImages,
+  stripTags,
   toMediaUrl,
 } from "@shared/article-media";
 import { SITE_URL } from "@/content/site";
@@ -92,7 +93,7 @@ export default function ArticlePage() {
   const minutes = useMemo(() => readMinutes(media.bodyHtml), [media.bodyHtml]);
   const excerpt = useMemo(() => deriveExcerpt(media.bodyHtml), [media.bodyHtml]);
   const listenMins = useMemo(() => {
-    const words = media.bodyHtml.replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
+    const words = stripTags(media.bodyHtml).trim().split(/\s+/).filter(Boolean).length;
     return listenMinutes(words);
   }, [media.bodyHtml]);
   const speech = useArticleSpeech({

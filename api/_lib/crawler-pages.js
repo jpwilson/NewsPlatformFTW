@@ -11,7 +11,7 @@
  * the only thing keeping drafts out. scripts/test-seo-routes.mjs checks it.
  */
 
-import { deriveExcerpt, sortImages, toMediaUrl } from "../../shared/article-media.js";
+import { deriveExcerpt, sortImages, stripTags, toMediaUrl } from "../../shared/article-media.js";
 import {
   SITE_FOOTER_HTML,
   SITE_HEADER_HTML,
@@ -27,6 +27,9 @@ export const NEWS_WINDOW_HOURS = 48;
 
 /** Articles per /latest page, and on a channel's crawler page. */
 export const PAGE_SIZE = 50;
+
+/** Characters of a stored channel description shown on its page. */
+const MAX_ABOUT_INPUT = 20_000;
 
 /** Row limit of the whole-table scans behind the directory counts. */
 const SCAN_MAX = 2_000_000;
@@ -76,8 +79,14 @@ export function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
+/** Characters XML 1.0 does not allow, even escaped: most controls, lone surrogates, U+FFFE/F. */
+const XML_FORBIDDEN =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** Text for an XML element or attribute: always well-formed, whatever the input. */
 export function xmlEscape(value) {
   return String(value ?? "")
+    .replace(XML_FORBIDDEN, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -368,8 +377,7 @@ export function withLatestStories(homeHtml, articles) {
 export function renderChannelPage({ channel, articles, total }) {
   const canonical = `${SITE}/channels/${encodeURIComponent(channel.id)}`;
   const name = String(channel.name || "Channel");
-  const about = String(channel.description || "")
-    .replace(/<[^>]*>/g, " ")
+  const about = stripTags(channel.description || "", MAX_ABOUT_INPUT)
     .replace(/\s+/g, " ")
     .replace(/\s+([.,;:!?])/g, "$1")
     .trim();

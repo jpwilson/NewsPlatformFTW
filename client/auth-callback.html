@@ -5,26 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Authentication Redirect</title>
   <script>
-    // This script will execute when the page loads
+    // Sends the visitor to the home page with the hash the sign-in returned.
+    // The hash holds the sign-in tokens: never log it or show it.
     window.onload = function() {
-      console.log("Auth callback page loaded");
-      
-      // Get the full URL including hash fragments - only log to console, not display to user
-      const fullUrl = window.location.href;
-      console.log("Full callback URL:", fullUrl);
-      
-      // Extract the hash part (everything after #)
-      const hashPart = window.location.hash;
-      console.log("Hash part:", hashPart);
-      
-      // Create the redirect URL - send to home page with the hash
-      const redirectUrl = window.location.origin + "/" + hashPart;
-      console.log("Redirecting to:", redirectUrl);
-      
-      // Redirect to the home page with the hash params
       // Add a small delay to allow seeing loading indicator
       setTimeout(() => {
-        window.location.href = redirectUrl;
+        window.location.href = window.location.origin + "/" + window.location.hash;
       }, 500);
     };
   </script>
