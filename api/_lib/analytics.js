@@ -794,30 +794,40 @@ async function buildTraffic(sb, r, paging) {
 
 /* --------------------------------------------------------------- routes */
 
-/** Body of POST /api/t: express.json for application/json, else read text (sendBeacon). */
-async function readBeaconBody(req) {
-  if (req.body && typeof req.body === "object" && !Array.isArray(req.body) && Object.keys(req.body).length) return req.body;
-  if (req.readableEnded || req.complete) return null;
+const BEACON_MAX = 4096;
+
+/** The unread request body as text, or null when it is over BEACON_MAX. */
+function readText(req) {
+  if (req.readableEnded) return Promise.resolve(null);
   const chunks = [];
   let size = 0;
   return new Promise((resolve) => {
-    const done = (v) => resolve(v);
-    // Over 4 KB: keep draining (so the 400 can still be sent) but drop it.
+    // Too long: keep draining (so the 400 can still be sent) but drop it.
     req.on("data", (c) => {
       size += c.length;
-      if (size <= 4096) chunks.push(c);
+      if (size <= BEACON_MAX) chunks.push(c);
     });
-    req.on("end", () => {
-      if (size > 4096) return done(null);
-      try {
-        const v = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
-        done(v && typeof v === "object" && !Array.isArray(v) ? v : null);
-      } catch {
-        done(null);
-      }
-    });
-    req.on("error", () => done(null));
+    req.on("end", () => resolve(size > BEACON_MAX ? null : Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => resolve(null));
   });
+}
+
+/**
+ * Body of POST /api/t as an object, or null. express.json has parsed
+ * application/json. sendBeacon sends the JSON as text/plain, which Vercel has
+ * already read into a string on req.body; plain Node leaves it unread.
+ */
+async function readBeaconBody(req) {
+  const given = req.body;
+  if (given && typeof given === "object" && !Array.isArray(given) && Object.keys(given).length) return given;
+  const text = typeof given === "string" ? given : await readText(req);
+  if (!text || text.length > BEACON_MAX) return null;
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -6,6 +6,7 @@
  *
  *   node scripts/ui-smoke.mjs                         starts dev:offline itself, stops it after
  *   node scripts/ui-smoke.mjs --url=http://localhost:5001   uses a site that is already running
+ *   node scripts/ui-smoke.mjs --only=counting         only the flows whose name contains this
  *   node scripts/ui-smoke.mjs --shots=<dir>           where screenshots go
  *                                                     (default: $NP_SHOTS_DIR or node_modules/.cache/np-shots/round2)
  *
@@ -168,6 +169,11 @@ async function countsPeople() {
   const check = checkAs("counting");
   const open = async (path) => {
     const { page, context } = await newPage(viewports[1].vp, { warm: false });
+    await context.addInitScript(() => {
+      const send = navigator.sendBeacon.bind(navigator);
+      window.beacons = [];
+      navigator.sendBeacon = (url, body) => (body.text().then((t) => window.beacons.push(t)), send(url, body));
+    });
     const sent = [];
     page.on("request", (r) => r.method() === "POST" && /^\/api\/(t|articles\/[^/]+\/view)$/.test(new URL(r.url()).pathname) && sent.push(new URL(r.url()).pathname));
     await page.goto(base + path, { waitUntil: "domcontentloaded" });
@@ -183,7 +189,15 @@ async function countsPeople() {
   await Promise.all([moved, home].map((v) => v.page.mouse.move(300, 300)));
   await moved.page.waitForTimeout(800);
   check("the first mouse move counts the article once, and the front page", moved.sent.filter((p) => p.endsWith("/view")).length === 1 && home.sent.join() === "/api/t", [...home.sent, ...moved.sent].join(", "));
-  await stayed.page.waitForTimeout(11_000);
+  // Back, not the logo: the logo loads a new page, where window.beacons starts empty.
+  await home.page.locator("[data-card-id] h2 a").first().click();
+  await home.page.getByRole("button", { name: /Listen to this story/ }).waitFor({ timeout: 20_000 });
+  await home.page.waitForTimeout(1500);
+  await home.page.goBack();
+  await home.page.waitForTimeout(300);
+  const left = (await home.page.evaluate(() => window.beacons)).map((t) => JSON.parse(t));
+  check("leaving an article sends the time spent on it", left.length === 1 && left[0].kind === "read" && left[0].engagedMs >= 1000 && left[0].scrollPct > 0, JSON.stringify(left));
+  await stayed.page.waitForTimeout(9_000);
   check("so does staying 10 seconds", stayed.sent.filter((p) => p.endsWith("/view")).length === 1, stayed.sent.join(", "));
   await Promise.all([home, moved, stayed].map((v) => v.context.close()));
 }
@@ -435,7 +449,7 @@ async function signedInFlow() {
 // Side by side, each in browser contexts of its own (one after the other took over 3 minutes).
 const flows = { "new article": newArticle, "signed in": signedInFlow, counting: countsPeople };
 for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
-await Promise.all(Object.entries(flows).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
+await Promise.all(Object.entries(flows).filter(([name]) => name.includes(arg("only") || "")).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
 
 await browser.close();
 stopOffline();

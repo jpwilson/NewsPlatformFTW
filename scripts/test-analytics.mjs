@@ -398,6 +398,22 @@ try {
   check("garbage: 400", r.status === 400 && count() === n);
   r = await api.request("POST", "/api/t", { headers: { ...ua, "content-type": "text/plain" }, body: JSON.stringify({ kind: "view", path: "/", pad: "x".repeat(6000) }) });
   check("oversized text body: 400", r.status === 400 && count() === n, r.status);
+  // Vercel reads the body before the app runs and hands text over as a string.
+  // Every "time spent" beacon was refused there until 31 December 2026.
+  const vercel = http.createServer((q, s) => {
+    const chunks = [];
+    q.on("data", (c) => chunks.push(c));
+    q.on("end", () => {
+      q.body = Buffer.concat(chunks).toString();
+      api.handler(q, s);
+    });
+  });
+  await new Promise((ok) => vercel.listen(0, "127.0.0.1", ok));
+  const beacon = (body) => fetch(`http://127.0.0.1:${vercel.address().port}/api/t`, { method: "POST", headers: { ...ua, "content-type": "text/plain;charset=UTF-8" }, body }).then((x) => x.status);
+  const answers = [];
+  for (const body of [JSON.stringify({ kind: "read", path: "/articles/100/bridge", articleId: 100, engagedMs: 31000, scrollPct: 70 }), "not json", "[1]", JSON.stringify({ kind: "view", path: "/", pad: "x".repeat(6000) })]) answers.push(await beacon(body));
+  await new Promise((ok) => vercel.close(ok));
+  check("the same text bodies as Vercel hands them over: 204, then 400s", answers.join() === "204,400,400,400" && count() === n + 1 && stub2.table("page_events").at(-1).engaged_ms === 31000, answers);
   const reads = proxy2.ctl.hits.length;
   await api.request("POST", "/api/t", { headers: ua, body: { kind: "view", path: "/" } });
   const newHits = proxy2.ctl.hits.slice(reads);
