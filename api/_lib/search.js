@@ -25,6 +25,7 @@
 
 import { cardsByIds, cardsFromRows, channelList, decodeCursor, encodeCursor } from "./feed.js";
 import { loadTopicIndex } from "./topics.js";
+import { dropElements, MAX_TEXT_INPUT, stripTags } from "../../shared/article-media.js";
 
 export const SEARCH_CACHE = "public, max-age=0, s-maxage=120, stale-while-revalidate=600";
 const OFF_MS = 10 * 60_000;
@@ -60,9 +61,7 @@ export function parseSearchQuery(raw) {
 }
 
 const plain = (html) =>
-  String(html || "")
-    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]*>/g, " ")
+  stripTags(["script", "style"].reduce(dropElements, String(html || "").slice(0, MAX_TEXT_INPUT)))
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")

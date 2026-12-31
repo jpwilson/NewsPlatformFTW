@@ -12,6 +12,7 @@ import fs from "node:fs";
 import {
   composeArticleMedia,
   deriveExcerpt,
+  dropElements,
   extractDek,
   imageKey,
   joinCaptionCredit,
@@ -22,6 +23,7 @@ import {
   splitCaptionCredit,
   storagePathFromUrl,
   storeMediaUrls,
+  stripTags,
   toMediaUrl,
   toStoredUrl,
   LAST_EDITED_IS_TRUSTWORTHY,
@@ -295,6 +297,35 @@ const fig = (src, cap) => `<figure class="article-figure"><img src="${src}" alt=
   const r3 = composeArticleMedia({ images: [{ image_url: pub("x.jpg"), caption: "Cap" }], html: '<p class="article-dek">The dek.</p><p>Body</p>' });
   eq("dek extracted", [r3.dek, r3.bodyHtml], ["The dek.", "<p>Body</p>"]);
   eq("cover only: hero", r3.hero && r3.hero.src, "/media/x.jpg");
+}
+
+console.log("\ntext of an article:");
+{
+  const old = (s) => s.replace(/<[^>]*>/g, " ");
+  const samples = [
+    "", "plain", "<p>One <b>two</b></p>", "a < b and c > d", "1 < 2", "<p>x</p", "> <", "<<p>>", '<a title="x > y">z</a>', "a<br>b<br/>c",
+    JSON.parse(fs.readFileSync(new URL("./fixtures/article-814.json", import.meta.url), "utf8")).content,
+  ];
+  eq("stripTags: every tag becomes one space", samples.map((s) => stripTags(s)), samples.map(old));
+  eq("stripTags: null is empty", [stripTags(null), stripTags(undefined)], ["", ""]);
+  eq("stripTags: reads `max` characters, without half a tag at the cut", stripTags("<p>abc</p><p>def</p>", 12), " abc ");
+  eq("dropElements", dropElements("a<ASIDE class=x>b<p>c</p></aside>d<aside>e", "aside"), "a d<aside>e");
+  eq("excerpt: callouts and figures are skipped", deriveExcerpt('<aside class="callout"><p>Not this paragraph of the text.</p></aside><p>This is the first real paragraph.</p>'), "This is the first real paragraph.");
+  eq("excerpt: else the summary's first bullet", deriveExcerpt('<aside class="callout callout-summary"><ul><li>First bullet.</li><li>Second.</li></ul></aside>'), "First bullet.");
+  eq("caption match ignores closing punctuation", composeArticleMedia({ images: [{ image_url: pub("a.jpg"), caption: "A boat..." }], html: '<figure><img src="https://x.example/b.jpg"><figcaption>a boat</figcaption></figure>' }).dedupe, "exact");
+
+  // Time grows with the length of the text, whatever it is made of (each of these takes a few ms).
+  const slow = [];
+  for (const unit of ["<", "<p>", "<p ", "<aside ", "<aside>", "<table>", "<script ", "<!--", "<a <a ", '<p class="article-dek" ', ".", " "]) {
+    const text = unit.repeat(Math.floor(200_000 / unit.length));
+    const started = performance.now();
+    deriveExcerpt(text);
+    readMinutes(text);
+    composeArticleMedia({ images: [{ image_url: pub("a.jpg"), caption: `${text}x` }], html: text });
+    const ms = performance.now() - started;
+    if (ms > 1000) slow.push(`${JSON.stringify(unit)} ${Math.round(ms)} ms`);
+  }
+  eq("200,000 characters of any repeated text take under a second", slow, []);
 }
 
 console.log("");

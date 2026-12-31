@@ -307,12 +307,15 @@ export function joinCaptionCredit(caption, credit) {
   return c ? `${c} Photo: ${k}` : `Photo: ${k}`;
 }
 
+/** `s` without the characters of `chars` at its end, in one pass. */
+function trimEndOf(s, chars) {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
 function normalizeCaption(text) {
-  return String(text || "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[\s.。!]+$/, "")
-    .trim();
+  return trimEndOf(String(text || "").toLowerCase().replace(/\s+/g, " "), " .。!").trim();
 }
 
 /* ------------------------------------------------------------ text utils */
@@ -334,14 +337,77 @@ function escapeText(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/**
+ * Longest input the text helpers read. The longest published article is about
+ * 64,000 characters.
+ */
+export const MAX_TEXT_INPUT = 500_000;
+
+/**
+ * Each tag (`<` up to the next `>`) replaced by a space. Same result as
+ * `.replace(/<[^>]*>/g, " ")`, but time grows only with the length of the
+ * input: once no `>` is left, it stops looking.
+ * @param {unknown} html
+ * @param {number} [max] characters of input to read
+ */
+export function stripTags(html, max = MAX_TEXT_INPUT) {
+  let s = String(html ?? "");
+  if (s.length > max) {
+    s = s.slice(0, max);
+    // Do not show half a tag where the text was cut.
+    const open = s.lastIndexOf("<");
+    if (open > s.lastIndexOf(">")) s = s.slice(0, open);
+  }
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const open = s.indexOf("<", pos);
+    const close = open < 0 ? -1 : s.indexOf(">", open);
+    if (close < 0) return out + s.slice(pos);
+    out += `${s.slice(pos, open)} `;
+    pos = close + 1;
+  }
+}
+
+/** `<name …>…</name>` elements in order, up to the nearest closing tag, in one pass. */
+function* elements(html, name) {
+  const openRe = new RegExp(`<${name}\\b`, "gi");
+  const closeRe = new RegExp(`</${name}>`, "gi");
+  let m;
+  while ((m = openRe.exec(html))) {
+    const gt = html.indexOf(">", openRe.lastIndex);
+    if (gt < 0) return;
+    closeRe.lastIndex = gt + 1;
+    const end = closeRe.exec(html);
+    if (!end) return;
+    yield {
+      start: m.index,
+      end: closeRe.lastIndex,
+      attrs: html.slice(openRe.lastIndex, gt),
+      inner: html.slice(gt + 1, end.index),
+    };
+    openRe.lastIndex = closeRe.lastIndex;
+  }
+}
+
+/** The HTML with every `<name>…</name>` element replaced by a space. */
+export function dropElements(html, name) {
+  let out = "";
+  let pos = 0;
+  for (const el of elements(html, name)) {
+    out += `${html.slice(pos, el.start)} `;
+    pos = el.end;
+  }
+  return out + html.slice(pos);
+}
+
 /** Visible text of an HTML fragment: tags dropped, entities decoded, spaces collapsed. */
 function htmlToText(html) {
-  return decodeEntities(String(html || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+  return decodeEntities(stripTags(html || "")).replace(/\s+/g, " ").trim();
 }
 
 /* ---------------------------------------------------------- excerpt, dek */
 
-const DEK_RE = /^\s*<p\b[^>]*\bclass\s*=\s*(["'])(?:[^"']*\s)?article-dek(?:\s[^"']*)?\1[^>]*>([\s\S]*?)<\/p>\s*/i;
 
 /**
  * The standfirst stored as a leading `<p class="article-dek">…</p>`.
@@ -350,10 +416,12 @@ const DEK_RE = /^\s*<p\b[^>]*\bclass\s*=\s*(["'])(?:[^"']*\s)?article-dek(?:\s[^
  */
 export function extractDek(html) {
   const s = typeof html === "string" ? html : "";
-  const m = s.match(DEK_RE);
-  if (!m) return { dek: null, html: s };
-  const dek = htmlToText(m[2]);
-  return { dek: dek || null, html: s.slice(m[0].length) };
+  const lead = s.length - s.trimStart().length;
+  if (!/^<p\b/i.test(s.slice(lead, lead + 3))) return { dek: null, html: s };
+  const first = elements(s, "p").next().value;
+  if (!first || !hasClass(first.attrs.toLowerCase(), "article-dek")) return { dek: null, html: s };
+  const dek = htmlToText(first.inner);
+  return { dek: dek || null, html: s.slice(first.end).trimStart() };
 }
 
 /**
@@ -382,32 +450,27 @@ function truncateWords(text, max) {
  * @param {number} [max]
  */
 export function deriveExcerpt(html, max = 200) {
-  const s = typeof html === "string" ? html : "";
+  const s = typeof html === "string" ? html.slice(0, MAX_TEXT_INPUT) : "";
   const { dek, html: rest } = extractDek(s);
   if (dek) return truncateWords(dek, max);
-  const outside = rest
-    .replace(/<aside\b[\s\S]*?<\/aside>/gi, " ")
-    .replace(/<figure\b[\s\S]*?<\/figure>/gi, " ")
-    .replace(/<table\b[\s\S]*?<\/table>/gi, " ")
-    .replace(/<blockquote\b[\s\S]*?<\/blockquote>/gi, " ");
-  for (const m of outside.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
-    const t = htmlToText(m[1]);
+  const outside = ["aside", "figure", "table", "blockquote"].reduce(dropElements, rest);
+  for (const p of elements(outside, "p")) {
+    const t = htmlToText(p.inner);
     if (t.length >= 20) return truncateWords(t, max);
   }
-  const summary = rest.match(/<aside\b[^>]*callout-summary[^>]*>([\s\S]*?)<\/aside>/i);
-  if (summary) {
-    const li = summary[1].match(/<li\b[^>]*>([\s\S]*?)<\/li>/i);
-    if (li) {
-      const t = htmlToText(li[1]);
-      if (t) return truncateWords(t, max);
-    }
+  for (const aside of elements(rest, "aside")) {
+    if (!/callout-summary/i.test(aside.attrs)) continue;
+    const li = elements(aside.inner, "li").next().value;
+    const t = li ? htmlToText(li.inner) : "";
+    if (t) return truncateWords(t, max);
+    break;
   }
   return truncateWords(htmlToText(rest), max);
 }
 
 /** Reading time in whole minutes (225 words a minute, at least 1). */
 export function readMinutes(html) {
-  const text = htmlToText(String(html || "").replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " "));
+  const text = htmlToText(["script", "style"].reduce(dropElements, String(html || "").slice(0, MAX_TEXT_INPUT)));
   const words = text ? text.split(" ").length : 0;
   return Math.max(1, Math.ceil(words / 225));
 }
@@ -445,7 +508,7 @@ export function sortImages(images) {
 /* ------------------------------------------------------- body scanning */
 
 const VOID = new Set(["img", "br", "hr", "source", "col", "input", "meta", "link", "wbr", "area", "base", "embed", "track", "param"]);
-const TAG_RE = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s"'>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|<!--[\s\S]*?-->/g;
+const TAG_RE = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s"'<>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|<!--/g;
 
 function attr(attrs, name) {
   const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, "i");
@@ -467,10 +530,17 @@ function scanBody(html) {
   const galleries = [];
   const paragraphs = [];
   const stack = [];
+  let noCommentEnd = false;
   TAG_RE.lastIndex = 0;
   let m;
   while ((m = TAG_RE.exec(html))) {
-    if (!m[2]) continue; // comment
+    if (!m[2]) {
+      // A comment: skip to its end. Once no end is left, `<!--` is plain text.
+      const close = noCommentEnd ? -1 : html.indexOf("-->", m.index + 4);
+      if (close < 0) noCommentEnd = true;
+      else TAG_RE.lastIndex = close + 3;
+      continue;
+    }
     const name = m[2].toLowerCase();
     const closing = m[1] === "/";
     const attrs = m[3] || "";
@@ -549,7 +619,7 @@ function removalRange(html, img) {
   const p = img.paragraph;
   if (p && p.images.length === 1 && p.innerEnd >= 0) {
     const inner = html.slice(p.innerStart, p.innerEnd);
-    if (!htmlToText(inner.replace(/<img\b[^>]*>/gi, ""))) return [p.start, p.end];
+    if (!htmlToText(inner)) return [p.start, p.end];
   }
   return [img.start, img.end];
 }

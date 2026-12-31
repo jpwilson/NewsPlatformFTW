@@ -16,7 +16,7 @@ import { startStubSupabase, timestampKey } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { DEMO, syntheticSeed } from "./lib/seed-data.mjs";
 import { topicSlug } from "../shared/topics.js";
-import { REVIEWED_USER_IDS } from "../api/_lib/feed.js";
+import { channelList, REVIEWED_USER_IDS } from "../api/_lib/feed.js";
 
 const QUICK = process.argv.includes("--quick");
 let failures = 0;
@@ -422,6 +422,29 @@ section("GET /api/home");
   check("public cache, nothing per reader", r.headers.get("cache-control") === FEED_CACHE && !/userReaction/.test(r.text));
   const signed = await api.request("GET", "/api/home", { headers: { authorization: `Bearer ${DEMO.token}` } });
   check("identical with a token", signed.text === r.text);
+}
+
+section("channel descriptions");
+{
+  // Channel 1 has a story; the others have none, so their text is never read.
+  let read = 0;
+  const empty = (id) => ({ id, name: `E${id}`, get description() { read++; return "x"; } });
+  const data = {
+    channels: [{ id: 1, name: "One", description: `<p>About , this <b>channel</b> &amp; more.</p>` }, { id: 2, name: "Two", description: "<".repeat(200_000) }, empty(3), empty(4)],
+    articles: [{ channel_id: 1 }, { channel_id: 2 }],
+    subscriptions: [],
+  };
+  const from = (table) => {
+    let rows = data[table];
+    const q = { select: () => q, eq: () => q, order: () => q, range: (a, b) => ((rows = data[table].slice(a, b + 1)), q), then: (ok, no) => Promise.resolve({ data: rows, error: null }).then(ok, no) };
+    return q;
+  };
+  const started = Date.now();
+  const list = await channelList({ from }, { description: true });
+  check("only channels with stories are listed", sameList(list.map((c) => c.id), [1, 2]), list.map((c) => c.id));
+  check("text of channels without stories is not read", read === 0, read);
+  check("a description is plain text", list[0].description === "About, this channel & more.", list[0].description);
+  check("a very long description is quick and cut to 160 characters", Date.now() - started < 1000 && list[1].description.length <= 160, [Date.now() - started, list[1].description.length]);
 }
 
 section("GET /api/feed/channels and /api/feed/locations");
