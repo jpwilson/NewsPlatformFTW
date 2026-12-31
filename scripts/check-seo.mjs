@@ -278,7 +278,7 @@ const uaValues = new Set(uaRewrites.map((r) => r.has.find((h) => h.key === "user
 if (uaValues.size !== 1) fail("vercel.json", `the crawler user-agent rewrites use ${uaValues.size} different regexes; they must be identical`);
 const [uaRegex] = uaValues;
 const vercelTokens = (uaRegex || "").replace(/^\.\*\(/, "").replace(/\)\.\*$/, "").split("|")
-  .map((t) => t.replace(/\[([A-Za-z])([A-Za-z])\]/g, (m, a, b) => (a.toLowerCase() === b.toLowerCase() ? a.toLowerCase() : m)).toLowerCase());
+  .map((t) => t.replace(/\\\./g, ".").replace(/\[([A-Za-z])([A-Za-z])\]/g, (m, a, b) => (a.toLowerCase() === b.toLowerCase() ? a.toLowerCase() : m)).toLowerCase());
 const jsTokens = CRAWLER_TOKENS.map((t) => t.toLowerCase());
 const onlyVercel = vercelTokens.filter((t) => !jsTokens.includes(t));
 const onlyJs = jsTokens.filter((t) => !vercelTokens.includes(t));

@@ -309,7 +309,7 @@ const howItWorks: MarketingPage = {
         { t: "h3", text: "3. Find channels" },
         {
           t: "p",
-          text: 'The <a href="/channels">channel directory</a> lists every channel on the platform. A channel is one independent voice — a single writer, a small newsroom, or a topic desk. Channel pages show the channel description, its articles and how many subscribers it has.',
+          text: 'The <a href="/channels">channel directory</a> lists every channel that has published a story. A channel is one independent voice — a single writer, a small newsroom, or a topic desk. Channel pages show the channel description, its articles and how many subscribers it has.',
         },
         { t: "h3", text: "4. Subscribe" },
         {

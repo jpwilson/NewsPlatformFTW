@@ -84,6 +84,10 @@ how to give it one:
 }
 ```
 
+Ids that do not exist are left out and listed in a `category_not_found`
+warning; the first id that does exist becomes the primary topic.
+`categoryIds` that is not an array is a 400.
+
 ```bash
 curl -X POST https://www.newsplatform.org/api/v1/content/articles \
   -H "X-API-Key: $NP_API_KEY" -H "Content-Type: application/json" \
@@ -185,7 +189,7 @@ Send only the fields to change. Omitted fields stay as they are.
 | `contentFormat` | `"markdown"` (default), `"html"`, `"auto"` | How `content` is read. |
 | `excerpt` | string up to 300 chars, or `null` | The standfirst, stored as the body's leading `<p class="article-dek">`. It is the card text, meta description and social description. When `content` is sent without `excerpt`, the existing standfirst is kept. `null` removes it. |
 | `channelId` | number | Moves the article to another of your channels (404 `channel_not_found`, 403 `channel_forbidden`). Comments, views and categories move with it. |
-| `categoryIds` | number[], max 3 | Replaces the categories; the first is primary. `[]` clears. |
+| `categoryIds` | number[], max 3 | Replaces the categories; the first is primary. `[]` clears. An id that does not exist is a 400 and nothing changes. |
 | `location`, `locationLat`, `locationLng` | string / number, or `null` | `null` clears. |
 | `published` | boolean | `true` publishes, `false` makes it a draft. |
 | `coverImage` | Image or `null` | Sets the hero. The gallery is untouched. `null` removes the cover; if gallery photos remain, the first becomes the cover (`warnings` says `cover_promoted_from_gallery`). |

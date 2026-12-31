@@ -64,13 +64,14 @@ function turnOff() {
 
 // Browsers run by scripts load a page and leave. Counted on load, they far
 // outnumbered the readers, so a visit counts from its first sign of a person:
-// a mouse move, tap, wheel or key, or 10 s with the page visible.
+// a mouse move, tap, wheel or key, or 10 s with the page visible. A browser that
+// says it is driven by a script (navigator.webdriver) never counts.
 const SIGNS = ["mousemove", "pointerdown", "touchstart", "wheel", "keydown"];
 const STAY_MS = 10_000;
 let present = false;
 const waiting = new Set<() => void>();
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && !navigator.webdriver) {
   let visibleMs = 0;
   const seen = () => {
     present = true;

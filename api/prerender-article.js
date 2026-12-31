@@ -98,11 +98,24 @@ const jsonLdScript = (data) =>
 const safeUrlAttr = (url, fallback = '') =>
   escapeHtml(isSafeUrl(url) ? url : fallback);
 
+/**
+ * Whether a failed read only means the address cannot exist (an id that is out
+ * of range or not a number). Any other failure is ours: see `unavailable`.
+ */
+const isImpossibleId = (error) => ['22003', '22P02'].includes(error?.code);
+
 /** Responses that must never be cached by the CDN (404s, drafts, errors). */
 const noStore = (res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   return res;
 };
+
+/** The database did not answer. 503 tells a crawler to come back; a 404 would say the page is gone. */
+async function unavailable(req, res, { path, bot }) {
+  await logBotHit(req, bot, { path, article_id: null, status: 503 });
+  res.setHeader('Retry-After', '120');
+  return noStore(res).status(503).end('Temporarily unavailable');
+}
 
 /**
  * A channel page for crawlers. Published articles only: the service key
@@ -113,9 +126,12 @@ async function channelPage(req, res, { key, bot }) {
   let query = supabase.from('channels').select('id, name, slug, description, profile_image').limit(1);
   query = /^\d+$/.test(key) ? query.eq('id', parseInt(key, 10)) : query.eq('slug', key);
   const { data: channels, error } = await query;
+  if (error && !isImpossibleId(error)) {
+    console.error('Prerender: error fetching channel:', error);
+    return unavailable(req, res, { path, bot });
+  }
   const channel = !error && Array.isArray(channels) ? channels[0] : null;
   if (!channel) {
-    if (error) console.error('Prerender: error fetching channel:', error);
     await logBotHit(req, bot, { path, article_id: null, status: 404 });
     return noStore(res).status(404).end('Channel not found');
   }
@@ -349,21 +365,21 @@ export default async function handler(req, res) {
     query = ref.id ? query.eq('id', ref.id) : query.eq('slug', ref.slug);
     const { data: rows, error } = await query;
 
+    if (error && !isImpossibleId(error)) {
+      console.error('Prerender: error fetching article:', error);
+      return await unavailable(req, res, { path, bot });
+    }
     if (error || !rows || rows.length === 0) {
-      if (error) console.error('Prerender: error fetching article:', error);
       await logBotHit(req, bot, { path, article_id: null, status: 404 });
       return noStore(res).status(404).end('Article not found');
     }
     const article = rows[0];
 
-    const protocol = req.headers['x-forwarded-proto'] || 'https';
-    const host =
-      req.headers['x-forwarded-host'] || req.headers.host || 'newsplatform.org';
-    const siteUrl = `${protocol}://${host}`;
-
-    const articleUrl = `${siteUrl}/articles/${encodeURIComponent(article.id)}${
+    const articlePath = `/articles/${encodeURIComponent(article.id)}${
       article.slug ? `/${encodeURIComponent(article.slug)}` : ''
     }`;
+    // One canonical address, whichever host served the request.
+    const articleUrl = `${SITE}${articlePath}`;
     const articleUrlAttr = escapeHtml(articleUrl);
 
     // Author-supplied body HTML, reduced to the shared allowlist, then the
@@ -472,7 +488,7 @@ export default async function handler(req, res) {
     // humans who land here (dev/test) get a fast redirect to the SPA.
     const refreshTag = isCrawler
       ? ''
-      : `<meta http-equiv="refresh" content="1;url=${articleUrlAttr}" />`;
+      : `<meta http-equiv="refresh" content="1;url=${escapeHtml(articlePath)}" />`;
 
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -550,9 +566,7 @@ export default async function handler(req, res) {
     return noStore(res)
       .status(500)
       .send(
-        `<html><body><h1>Error processing article</h1><p>${escapeHtml(
-          err.message
-        )}</p></body></html>`
+        '<html><body><h1>Something went wrong</h1><p>Please try again in a minute.</p></body></html>'
       );
   }
 }

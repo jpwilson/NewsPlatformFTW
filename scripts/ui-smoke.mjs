@@ -167,8 +167,10 @@ async function newArticle() {
 // A page that a script opens is not a visit; one with a person in front of it is.
 async function countsPeople() {
   const check = checkAs("counting");
-  const open = async (path) => {
+  const open = async (path, { scripted = false } = {}) => {
     const { page, context } = await newPage(viewports[1].vp, { warm: false });
+    // Playwright's browser says it is scripted, and then never counts; the "people" here do not.
+    if (!scripted) await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
     await context.addInitScript(() => {
       const send = navigator.sendBeacon.bind(navigator);
       window.beacons = [];
@@ -182,11 +184,11 @@ async function countsPeople() {
   const home = await open("/");
   await home.page.locator("[data-card-id]").first().waitFor({ timeout: 20_000 });
   const href = await home.page.locator("[data-card-id] h2 a").first().getAttribute("href");
-  const [moved, stayed] = await Promise.all([open(href), open(href)]);
-  await Promise.all([moved, stayed].map((v) => v.page.getByRole("button", { name: /Listen to this story/ }).waitFor({ timeout: 20_000 })));
+  const [moved, stayed, scripted] = await Promise.all([open(href), open(href), open(href, { scripted: true })]);
+  await Promise.all([moved, stayed, scripted].map((v) => v.page.getByRole("button", { name: /Listen to this story/ }).waitFor({ timeout: 20_000 })));
   await moved.page.waitForTimeout(1500);
   check("nothing is counted on load", moved.sent.length === 0 && home.sent.length === 0, [...home.sent, ...moved.sent].join(", "));
-  await Promise.all([moved, home].map((v) => v.page.mouse.move(300, 300)));
+  await Promise.all([moved, home, scripted].map((v) => v.page.mouse.move(300, 300)));
   await moved.page.waitForTimeout(800);
   check("the first mouse move counts the article once, and the front page", moved.sent.filter((p) => p.endsWith("/view")).length === 1 && home.sent.join() === "/api/t", [...home.sent, ...moved.sent].join(", "));
   // Back, not the logo: the logo loads a new page, where window.beacons starts empty.
@@ -199,7 +201,8 @@ async function countsPeople() {
   check("leaving an article sends the time spent on it", left.length === 1 && left[0].kind === "read" && left[0].engagedMs >= 1000 && left[0].scrollPct > 0, JSON.stringify(left));
   await stayed.page.waitForTimeout(9_000);
   check("so does staying 10 seconds", stayed.sent.filter((p) => p.endsWith("/view")).length === 1, stayed.sent.join(", "));
-  await Promise.all([home, moved, stayed].map((v) => v.context.close()));
+  check("a browser that says it is scripted never counts", scripted.sent.length === 0, scripted.sent.join(", "));
+  await Promise.all([home, moved, stayed, scripted].map((v) => v.context.close()));
 }
 
 /** A signed-out reader's page; close() also checks what must hold on every page. */

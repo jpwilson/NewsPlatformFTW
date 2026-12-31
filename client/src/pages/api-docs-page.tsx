@@ -318,6 +318,7 @@ export default function ApiDocsPage() {
                   <li>External image URLs, in the image fields and in the body, are downloaded and stored on our servers; returned image URLs never expire</li>
                   <li>The same photo sent as the cover and in the body is stored once and shown once</li>
                   <li>An image that cannot be downloaded does not fail the request; it is listed in <code>warnings</code></li>
+                  <li>Send <code>categoryIds</code> with every article. Without a valid one the article is still created, but it is on no topic page; <code>warnings</code> says how to fix it and names any id that does not exist</li>
                   <li>Duplicate detection: same title + channel within 24h returns 409</li>
                   <li>Slugs are auto-generated with date prefix and collision handling</li>
                 </ul>
@@ -581,7 +582,7 @@ export default function ApiDocsPage() {
               </div>
               <div>
                 <p className="font-semibold mb-1">Categories</p>
-                <p className="text-muted-foreground">Max 3 categories per article</p>
+                <p className="text-muted-foreground">Max 3 categories per article. The first is the main topic</p>
               </div>
               <div>
                 <p className="font-semibold mb-1">Deduplication</p>
