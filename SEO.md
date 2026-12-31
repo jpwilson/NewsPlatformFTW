@@ -4,8 +4,8 @@ How NewsPlatform is made readable by Google, Bing and the AI answer engines
 (ChatGPT, Claude, Gemini, Perplexity, Copilot, Grok), what to do to keep it
 that way, and the owner-only steps that still need doing.
 
-Last updated: 12 November 2026 (crawl paths, news sitemap, IndexNow pings,
-monitoring).
+Last updated: 31 December 2026 (homepage stories and channel directory for
+crawlers, app pages prerendered).
 
 ---
 
@@ -29,13 +29,18 @@ hit, and **every visitor — human or bot — gets the same HTML**. No
 user-agent sniffing, so no cloaking risk and nothing to break when a crawler
 changes its token.
 
+Since December 2026 the homepage is the one exception, see "The homepage"
+below. Its file is `home.html` for exactly this reason: an `index.html` in
+`dist/public` would win over the crawler rewrite for `/` again.
+`npm run check:seo` fails if one appears.
+
 ---
 
 ## How prerendering works
 
 ```
 vite build                 → dist/public/{index.html, assets/*}
-tsx scripts/prerender.ts   → dist/public/{index.html, about/index.html, faq/index.html, …}
+tsx scripts/prerender.ts   → dist/public/{home.html, app.html, about/index.html, faq/index.html, …}
 esbuild api/index.ts       → dist/index.js   (unchanged)
 ```
 
@@ -78,7 +83,7 @@ under `client/src` on purpose: Tailwind's content scanner only looks at
 ### Routing
 
 Three kinds of URL, three answers — no catch-all that serves everything.
-`index.html` is the prerendered **homepage**, so sending unknown or app
+`home.html` is the prerendered **homepage**, so sending unknown or app
 routes there would give `/channels`, `/profile`, article pages and every typo
 URL the homepage's canonical, title and body text.
 
@@ -90,7 +95,9 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 
 | Request | Served by |
 |---|---|
-| `/`, `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api`, … | static prerendered HTML (filesystem) |
+| `/` from a bot UA | `api/prerender-article.js` via rewrite: `home.html` plus the latest stories |
+| `/` for people | `home.html` via rewrite |
+| `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
 | `/articles/<id>/<slug>`, `/channels`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
@@ -130,6 +137,22 @@ Two things the prerenderer must keep doing, both covered by
   SPA and the crawler HTML render the same thing. `<iframe>` is limited to
   YouTube/Vimeo hosts, and JSON-LD is serialised with `<`, `>` and `&`
   escaped so a headline cannot terminate the `<script>` element.
+
+### The homepage
+
+People get the static `home.html`. Crawlers get the same page with a "Latest
+stories" list at the end of `<main>`: 30 links with title, channel, date and
+excerpt (`homePage` in `api/prerender-article.js`; `latestStories` and
+`withLatestStories` in `api/_lib/crawler-pages.js`). The function reads
+`/home.html` from the CDN, because functions do not have the static files on
+disk, and the stories from the database at the same time.
+
+- Database error, or no answer within 2.5 seconds: exactly the static page,
+  status 200, cached for one minute.
+- `/home.html` cannot be read (two tries): the last copy this instance read,
+  or, if it never read one, a 302 to `/home.html`.
+
+`latestStories` takes an optional list of channel ids; none is passed today.
 
 ### Crawl paths: `/latest` and channel pages
 

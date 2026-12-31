@@ -226,10 +226,18 @@ function buildPagesSitemap(): string {
 
 /* ------------------------------------------------------------------ main */
 
+/**
+ * The homepage is home.html, not index.html: Vercel serves a file that matches
+ * the URL before it looks at any rewrite, so with an index.html the crawler
+ * rewrite for / would never fire. vercel.json rewrites / to it for people.
+ */
+const HOME_FILE = "home.html";
+
 async function main() {
-  const templatePath = path.join(OUT, "index.html");
-  if (!fs.existsSync(templatePath)) {
-    throw new Error(`${templatePath} not found — run \`vite build\` first.`);
+  // Vite's index.html, or on a second run its copy (index.html is removed below).
+  const templatePath = ["index.html", "app.html"].map((f) => path.join(OUT, f)).find((f) => fs.existsSync(f));
+  if (!templatePath) {
+    throw new Error(`${OUT}/index.html not found — run \`vite build\` first.`);
   }
   const template = fs.readFileSync(templatePath, "utf8");
 
@@ -248,10 +256,12 @@ async function main() {
 
   for (const page of MARKETING_PAGES) {
     const html = buildPage(template, page);
-    const rel = page.path === "/" ? "index.html" : `${page.path.replace(/^\//, "")}/index.html`;
+    const rel = page.path === "/" ? HOME_FILE : `${page.path.replace(/^\//, "")}/index.html`;
     writeFile(rel, html);
     report.push({ url: page.path, words: wordCount(html), bytes: html.length });
   }
+
+  fs.rmSync(path.join(OUT, "index.html"), { force: true });
 
   const renderAppPage = await loadAppPageRenderer();
   for (const page of APP_PAGES) {

@@ -101,13 +101,13 @@ export function serveStatic(app: Express) {
   // Prerendered marketing pages (dist/public/<page>/index.html).
   for (const page of MARKETING_PAGES) {
     const file =
-      page.path === "/" ? "index.html" : `${page.path.replace(/^\//, "")}/index.html`;
+      page.path === "/" ? "home.html" : `${page.path.replace(/^\//, "")}/index.html`;
     app.get(page.path, (_req, res) => sendHtml(res, file));
   }
 
   for (const page of APP_PAGES) app.get(page.path, (_req, res) => sendHtml(res, page.file));
 
-  // App routes get the plain SPA shell. Serving index.html here would hand
+  // App routes get the plain SPA shell. Serving home.html here would hand
   // /profile, /admin and article pages the prerendered homepage — including
   // its canonical — to any crawler that does not run JavaScript.
   app.get(SPA_ROUTES, (_req, res) => sendHtml(res, "app.html"));

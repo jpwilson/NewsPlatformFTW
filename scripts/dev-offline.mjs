@@ -20,7 +20,7 @@
  *   - the API on http://localhost:<port>: every /api route, /sitemap.xml,
  *     /latest, /rss.xml; plus
  *       /__crawler/<path>   the crawler HTML (api/prerender-article.js) for
- *                           /articles/…, /channels, /channels/<id>, /topics, /topics/<slug>
+ *                           / (after `npm run build`), /articles/…, /channels, /channels/<id>, /topics, /topics/<slug>
  *       /api/__dev/login    (through Vite) signs the browser in as "demo"
  *       /api/__dev/logout   signs it out
  *   - Vite (`vite --mode production`) with NP_API_TARGET=http://localhost:<port>
@@ -35,6 +35,7 @@
  * Ctrl+C stops everything.
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -109,7 +110,7 @@ const warn = (...a) => process.stderr.write(a.join(" ") + "\n");
 
 /** Minimal Vercel-style req/res for api/prerender-article.js. */
 async function crawlerPage(req, res, pagePath) {
-  const vreq = { ...req, headers: { ...req.headers, "user-agent": req.headers["user-agent"] || "Googlebot/2.1" }, query: { path: pagePath, forcePrerender: "true" }, url: req.url };
+  const vreq = { ...req, headers: { ...req.headers, "x-forwarded-proto": "http", "user-agent": req.headers["user-agent"] || "Googlebot/2.1" }, query: { path: pagePath, forcePrerender: "true" }, url: req.url };
   const vres = {
     setHeader: (k, v) => res.setHeader(k, v),
     status(code) {
@@ -150,6 +151,11 @@ const front = http.createServer(async (req, res) => {
     const u = new URL(req.url, "http://localhost");
     if (u.pathname === "/api/__dev/login") return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(loginPage());
     if (u.pathname === "/api/__dev/logout") return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(logoutPage());
+    // The static homepage, which the crawler homepage (/__crawler/) reads over HTTP.
+    if (u.pathname === "/home.html") {
+      const file = path.join(ROOT, "dist", "public", "home.html");
+      return fs.existsSync(file) ? res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(fs.readFileSync(file)) : res.writeHead(404).end("run npm run build first");
+    }
     if (u.pathname.startsWith("/__crawler/")) return await crawlerPage(req, res, u.pathname.slice("/__crawler".length));
 
     const headers = { ...req.headers };

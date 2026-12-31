@@ -186,9 +186,9 @@ const PAGE_STYLE = `
   .np-lead a, .np-meta a, .np-more a { color: inherit; text-underline-offset: 2px; }
   .np-list { list-style: none; margin: 2rem 0 0; padding: 0; border-top: 1px solid hsl(var(--edition-border-hair, 0 0% 90%)); }
   .np-item { padding: 1.25rem 0; border-bottom: 1px solid hsl(var(--edition-border-hair, 0 0% 90%)); }
-  .np-item h2 { font-family: "Playfair Display", Georgia, serif; font-size: 1.3rem; line-height: 1.3; font-weight: 700; margin: 0; }
-  .np-item h2 a { color: inherit; text-decoration: none; }
-  .np-item h2 a:hover, .np-item h2 a:focus-visible { text-decoration: underline; }
+  .np-item h2, .np-item h3 { font-family: "Playfair Display", Georgia, serif; font-size: 1.3rem; line-height: 1.3; font-weight: 700; margin: 0; }
+  .np-item h2 a, .np-item h3 a { color: inherit; text-decoration: none; }
+  .np-item h2 a:hover, .np-item h2 a:focus-visible, .np-item h3 a:hover, .np-item h3 a:focus-visible { text-decoration: underline; }
   .np-meta { margin: .4rem 0 0; font-size: .85rem; color: hsl(var(--muted-foreground, 0 0% 40%)); }
   .np-excerpt { margin: .5rem 0 0; line-height: 1.6; }
   .np-pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin: 2.5rem 0 0; font-size: .95rem; }
@@ -196,14 +196,14 @@ const PAGE_STYLE = `
   .np-pager a:hover, .np-pager a:focus-visible { background: hsl(var(--edition-panel, 0 0% 97%)); }
   .np-pager .np-count { color: hsl(var(--muted-foreground, 0 0% 40%)); }
   .np-more { margin: 2rem 0 0; }
-  @media (max-width: 640px) { .np-page h1 { font-size: 1.85rem; } .np-item h2 { font-size: 1.15rem; } }
+  @media (max-width: 640px) { .np-page h1 { font-size: 1.85rem; } .np-item h2, .np-item h3 { font-size: 1.15rem; } }
 `;
 
 /**
  * One article in a list: a link with the title, the channel, the date and
  * a short excerpt. `channel` comes from the embed, or is passed in.
  */
-export function articleListItemHtml(article, { channel = article.channel, site = SITE } = {}) {
+export function articleListItemHtml(article, { channel = article.channel, site = SITE, heading = "h2" } = {}) {
   const ch = Array.isArray(channel) ? channel[0] : channel;
   const date = isoDate(publishedAt(article));
   const excerpt = articleExcerpt(article);
@@ -214,9 +214,9 @@ export function articleListItemHtml(article, { channel = article.channel, site =
     article.category ? escapeHtml(article.category) : "",
     date ? `<time datetime="${escapeHtml(date.toISOString())}">${escapeHtml(DATE_FMT.format(date))}</time>` : "",
   ].filter(Boolean);
-  return `<li class="np-item"><article><h2><a href="${escapeHtml(articleUrl(article, site))}">${escapeHtml(
+  return `<li class="np-item"><article><${heading}><a href="${escapeHtml(articleUrl(article, site))}">${escapeHtml(
     article.title || "Untitled"
-  )}</a></h2>${meta.length ? `<p class="np-meta">${meta.join(" · ")}</p>` : ""}${
+  )}</a></${heading}>${meta.length ? `<p class="np-meta">${meta.join(" · ")}</p>` : ""}${
     excerpt ? `<p class="np-excerpt">${escapeHtml(excerpt)}</p>` : ""
   }</article></li>`;
 }
@@ -327,6 +327,33 @@ ${pager}`;
       mainEntity: itemListJsonLd(articles, { name: "Latest stories", url: canonical, offset, total }),
     },
   });
+}
+
+/* -------------------------------------------------------------- homepage */
+
+/**
+ * The newest published stories for the homepage crawlers get.
+ * @param {any} sb
+ * @param {{ channelIds?: number[] | null, limit?: number }} [opts] channelIds:
+ *   only these channels (an empty list means no stories); omitted, every channel
+ */
+export async function latestStories(sb, { channelIds = null, limit = 30 } = {}) {
+  let query = sb.from("articles").select(`${LIST_COLUMNS}, channel:channels ( id, name )`).eq("published", true);
+  if (channelIds) query = query.in("channel_id", channelIds);
+  const { data, error } = await query
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data || [];
+}
+
+/** The static homepage with a "Latest stories" list at the end of <main>; unchanged when there are none. */
+export function withLatestStories(homeHtml, articles) {
+  const end = homeHtml.lastIndexOf("</main>");
+  if (end === -1 || !articles || articles.length === 0) return homeHtml;
+  const list = articles.map((a) => articleListItemHtml(a, { heading: "h3" })).join("");
+  return `${homeHtml.slice(0, end)}<style>${PAGE_STYLE}</style><section class="mt-10"><h2 class="font-display text-2xl font-semibold">Latest stories</h2><ol class="np-list">${list}</ol><p class="np-more"><a href="${SITE}/latest">All stories on NewsPlatform</a></p></section>${homeHtml.slice(end)}`;
 }
 
 /**

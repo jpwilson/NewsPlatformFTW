@@ -13,11 +13,12 @@
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { createClient } from "@supabase/supabase-js";
 
 import { startStubSupabase } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { INDEXNOW_KEY, pingIndexNow } from "../api/_lib/indexnow.js";
-import { crawlerName } from "../api/_lib/crawler-pages.js";
+import { crawlerName, latestStories } from "../api/_lib/crawler-pages.js";
 
 const SB_HOST_URL = "https://mwrhaqghxatfwzsjjfrv.supabase.co";
 const SITE = "https://www.newsplatform.org";
@@ -36,6 +37,8 @@ const section = (name) => out.push(`\n${name}:`);
 /* --------------------------------------------- outbound requests (IndexNow) */
 
 const indexNowCalls = [];
+/** The static homepage on the CDN, and a brake on database reads (crawler homepage tests). */
+const cdn = { calls: [], reply: () => new Response("", { status: 404 }), dbDelayMs: 0 };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url;
@@ -43,6 +46,11 @@ globalThis.fetch = async (input, init) => {
     indexNowCalls.push({ url, body: JSON.parse(init?.body || "{}") });
     return new Response("", { status: 202 });
   }
+  if (url.endsWith("/home.html")) {
+    cdn.calls.push({ url, headers: init?.headers || {} });
+    return cdn.reply();
+  }
+  if (cdn.dbDelayMs && url.includes("/rest/v1/articles")) await new Promise((r) => setTimeout(r, cdn.dbDelayMs));
   if (!/^http:\/\/127\.0\.0\.1[:/]/.test(url)) throw new Error(`test-seo-routes: blocked outbound request to ${url}`);
   return realFetch(input, init);
 };
@@ -117,7 +125,7 @@ const api = await loadApi({ supabaseUrl: stub.url });
 const { default: prerender } = await import("../api/prerender-article.js");
 
 /** Calls api/prerender-article.js the way the vercel.json rewrite does. */
-async function prerenderGet(path, userAgent) {
+async function prerenderGet(path, userAgent, headers = {}) {
   const res = {
     statusCode: 200, headers: {}, body: "",
     setHeader(k, v) { this.headers[k.toLowerCase()] = v; return this; },
@@ -125,7 +133,7 @@ async function prerenderGet(path, userAgent) {
     send(b) { this.body = b ?? ""; return this; },
     end(b) { this.body = b ?? ""; return this; },
   };
-  await prerender({ url: `/api/prerender-article.js?path=${path}`, query: { path }, headers: { "user-agent": userAgent, host: "www.newsplatform.org" } }, res);
+  await prerender({ url: `/api/prerender-article.js?path=${path}`, query: { path }, headers: { "user-agent": userAgent, host: "www.newsplatform.org", ...headers } }, res);
   return res;
 }
 const GOOGLEBOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
@@ -316,6 +324,74 @@ section("channel pages for crawlers (api/prerender-article.js)");
 }
 
 /* ------------------------------------------------------------------ RSS */
+
+section("the homepage for crawlers (/)");
+{
+  const STATIC = `<!DOCTYPE html><html lang="en"><head><title>Home</title><link data-rh="true" rel="canonical" href="${SITE}/" /></head><body><div id="root"><main><h1>NewsPlatform</h1></main><footer>f</footer></div></body></html>`;
+  const home = (extra = {}) => prerenderGet("/", GOOGLEBOT, extra);
+  const isStatic = (r) => r.statusCode === 200 && r.body === STATIC;
+  const data = seed();
+  data.articles[0].title = 'Hot </script><script>alert(1)</script>';
+  for (let i = 0; i < 40; i++) data.articles.push(article(6000 + i, { channel_id: 20 }));
+  stub.reset(data);
+
+  // The static file is out of reach and was never read before.
+  let r = await home();
+  check("static file unreachable, no copy yet → sent to it, not cached", r.statusCode === 302 && r.headers.location === "/home.html" && /no-store/.test(r.headers["cache-control"]) && cdn.calls.length === 2, [r.statusCode, r.headers, cdn.calls.length]);
+
+  cdn.reply = () => new Response(STATIC, { status: 200 });
+  stub.log.length = 0;
+  r = await home();
+  const html = r.body;
+  const items = html.match(/<li class="np-item">[\s\S]*?<\/li>/g) || [];
+  check("200 HTML, cached at the edge", r.statusCode === 200 && /text\/html/.test(r.headers["content-type"]) && /s-maxage=300/.test(r.headers["cache-control"]), [r.statusCode, r.headers]);
+  check("the static page around 30 stories, inside <main>", html.startsWith(STATIC.split("</main>")[0]) && html.endsWith("</main>" + STATIC.split("</main>")[1]) && items.length === 30, items.length);
+  check("one h1, an h2 for the list, an h3 for each story", (html.match(/<h1/g) || []).length === 1 && html.includes(">Latest stories</h2>") && (html.match(/<h3>/g) || []).length === 30);
+  check("newest first: title link, channel, date, excerpt", items[0].includes(`href="${SITE}/articles/1/2026-01-01-story-1"`) && items[0].includes(`href="${SITE}/channels/10">Desk &amp; Co</a>`) && /<time datetime=/.test(items[0]) && items[0].includes("Body of story 1"), items[0]);
+  check("titles escaped", items[0].includes("Hot &lt;/script&gt;") && !html.includes("<script>alert"));
+  check("drafts never appear, and the query says published=eq.true", !html.includes("Secret draft") && stub.log.filter((l) => l.table === "articles").every((l) => /published=eq\.true/.test(l.query)));
+
+  // The database fails or is slow: exactly the static page, 200, retried soon.
+  stub.state.missingTables = ["articles"];
+  r = await home();
+  check("database error → exactly the static page, 200", isStatic(r), [r.statusCode, r.body.length]);
+  check("…kept at the edge for a minute only", r.headers["cache-control"] === "public, s-maxage=60", r.headers["cache-control"]);
+  stub.state.missingTables = null;
+  cdn.dbDelayMs = 4000;
+  const t0 = Date.now();
+  r = await home();
+  const waited = Date.now() - t0;
+  check("slow database → exactly the static page within 3 s", isStatic(r) && waited >= 2400 && waited < 3200, { status: r.statusCode, waited });
+  cdn.dbDelayMs = 0;
+  stub.reset({ ...seed(), articles: [] });
+  check("no stories → exactly the static page", isStatic(await home()));
+
+  // The static file fails later: the copy this instance read is used.
+  stub.reset(data);
+  cdn.reply = () => new Response("<html>Vercel login</html>", { status: 200 });
+  r = await home();
+  check("static file replaced by something else → the last good copy, with stories", r.statusCode === 200 && r.body.includes("<h1>NewsPlatform</h1>") && r.body.includes("Latest stories"), r.statusCode);
+
+  // Which host is read.
+  cdn.reply = () => new Response(STATIC, { status: 200 });
+  cdn.calls.length = 0;
+  process.env.VERCEL_ENV = "preview";
+  await home({ host: "preview.example", cookie: "_vercel_jwt=x" });
+  process.env.VERCEL_ENV = "production";
+  await home({ host: "evil.example", cookie: "session=x" });
+  delete process.env.VERCEL_ENV;
+  check("a preview reads itself; production only the canonical host, without the caller's cookies", cdn.calls[0].url === "https://preview.example/home.html" && cdn.calls[0].headers.cookie === "_vercel_jwt=x" && cdn.calls[1].url === `${SITE}/home.html` && !cdn.calls[1].headers.cookie, cdn.calls);
+  process.env.NODE_ENV = "production";
+  check("a person in production → 404 here (vercel.json gives people /home.html)", (await prerenderGet("/", "Mozilla/5.0 (a person)")).statusCode === 404);
+  process.env.NODE_ENV = "test";
+
+  // The optional channel filter.
+  const sb = createClient(stub.url, "test-service-key", { auth: { persistSession: false } });
+  const ids = async (opts) => (await latestStories(sb, opts)).map((a) => a.channel.id);
+  const only10 = await ids({ channelIds: [10] });
+  check("latestStories: only the given channels; an empty list gives none; limit", only10.length === 3 && only10.every((c) => c === 10) && (await ids({ channelIds: [] })).length === 0 && (await ids({ limit: 5 })).length === 5, only10);
+  stub.reset(seed());
+}
 
 section("the channel directory for crawlers (/channels)");
 {

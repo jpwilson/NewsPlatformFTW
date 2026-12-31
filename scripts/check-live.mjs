@@ -358,6 +358,21 @@ if (BEFORE_ROUND2) {
       body: (b) => (b.includes('<div id="root"></div>') && !/rel="canonical"/.test(b) ? [] : ["not the SPA shell"]),
     });
   }
+  await expectResponse("Googlebot  / has the latest stories", `${BASE}/`, {
+    type: /text\/html/i,
+    userAgent: GOOGLEBOT,
+    body: (b) => {
+      const links = new Set([...b.matchAll(/href="[^"]*\/articles\/(\d+)/g)].map((m) => m[1])).size;
+      const problems = links >= 10 ? [] : [`only ${links} story links (the static page without stories?)`];
+      if (!b.includes('rel="canonical" href="https://www.newsplatform.org/"')) problems.push("no homepage canonical");
+      return problems;
+    },
+  });
+  await expectResponse("browser    / is the static homepage with the app", `${BASE}/`, {
+    type: /text\/html/i,
+    userAgent: BROWSER,
+    body: (b) => (b.includes('rel="canonical" href="https://www.newsplatform.org/"') && /<script type="module"[^>]+src="\/assets\/main-/.test(b) ? [] : ["not the homepage"]),
+  });
   await expectResponse("Googlebot  /channels", `${BASE}/channels`, {
     type: /text\/html/i,
     userAgent: GOOGLEBOT,
