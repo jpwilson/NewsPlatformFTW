@@ -12,10 +12,12 @@
  */
 
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 
 import { startStubSupabase } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { INDEXNOW_KEY, pingIndexNow } from "../api/_lib/indexnow.js";
+import { crawlerName } from "../api/_lib/crawler-pages.js";
 
 const SB_HOST_URL = "https://mwrhaqghxatfwzsjjfrv.supabase.co";
 const SITE = "https://www.newsplatform.org";
@@ -240,6 +242,23 @@ section("GET /latest");
 }
 
 /* ------------------------------------------------- channel crawler page */
+
+section("crawler user agents (vercel.json and CRAWLER_TOKENS)");
+{
+  const vercel = JSON.parse(fs.readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+  const regexes = vercel.rewrites.flatMap((r) => (r.has || []).filter((h) => h.key === "user-agent").map((h) => new RegExp(`^${h.value}$`)));
+  const AGENTS = {
+    "Google-InspectionTool": "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+    GoogleOther: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GoogleOther) Chrome/130.0.0.0 Safari/537.36",
+    BraveSearchBot: "Mozilla/5.0 (compatible; BraveSearchBot/1.0; +https://search.brave.com/help/brave-search-crawler)",
+    googlebot: GOOGLEBOT,
+  };
+  for (const [token, ua] of Object.entries(AGENTS)) {
+    check(`${token} is a crawler in every rewrite and in the code`, crawlerName(ua) === token && regexes.length >= 5 && regexes.every((re) => re.test(ua)), crawlerName(ua));
+  }
+  const person = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+  check("a person's browser matches neither", crawlerName(person) === null && !regexes.some((re) => re.test(person)));
+}
 
 section("channel pages for crawlers (api/prerender-article.js)");
 {

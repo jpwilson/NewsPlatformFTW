@@ -34,7 +34,7 @@ export const LIST_COLUMNS = "id, slug, title, content, category, created_at, pub
 
 /**
  * Crawler and link-preview user agents. The same tokens appear in the
- * `user-agent` rewrites in vercel.json (articles and channels);
+ * `user-agent` rewrites in vercel.json (articles, channels, topics);
  * scripts/check-seo.mjs fails if the lists drift apart.
  */
 export const CRAWLER_TOKENS = [
@@ -42,7 +42,8 @@ export const CRAWLER_TOKENS = [
   "PerplexityBot", "Perplexity-User", "Google-Extended", "DuckAssistBot", "meta-externalagent",
   "CCBot", "Amazonbot", "Bytespider", "facebookexternalhit", "Facebot", "Twitterbot", "WhatsApp",
   "LinkedInBot", "Pinterest", "Slackbot", "TelegramBot", "Discordbot", "Applebot", "googlebot",
-  "bingbot", "yandex", "baiduspider", "duckduckbot", "Slurp",
+  "bingbot", "yandex", "baiduspider", "duckduckbot", "Slurp", "Google-InspectionTool", "GoogleOther",
+  "BraveSearchBot",
 ];
 
 const CRAWLER_RE = new RegExp(`(${CRAWLER_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
