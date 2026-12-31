@@ -20,7 +20,7 @@
  *   - the API on http://localhost:<port>: every /api route, /sitemap.xml,
  *     /latest, /rss.xml; plus
  *       /__crawler/<path>   the crawler HTML (api/prerender-article.js) for
- *                           /articles/…, /channels/<id>, /topics, /topics/<slug>
+ *                           /articles/…, /channels, /channels/<id>, /topics, /topics/<slug>
  *       /api/__dev/login    (through Vite) signs the browser in as "demo"
  *       /api/__dev/logout   signs it out
  *   - Vite (`vite --mode production`) with NP_API_TARGET=http://localhost:<port>

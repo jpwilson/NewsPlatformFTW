@@ -358,6 +358,16 @@ if (BEFORE_ROUND2) {
       body: (b) => (b.includes('<div id="root"></div>') && !/rel="canonical"/.test(b) ? [] : ["not the SPA shell"]),
     });
   }
+  await expectResponse("Googlebot  /channels", `${BASE}/channels`, {
+    type: /text\/html/i,
+    userAgent: GOOGLEBOT,
+    body: (b) => {
+      const problems = [];
+      if (!/href="[^"]*\/channels\/\d+"/.test(b)) problems.push("no channel links");
+      if (!JSON.stringify(jsonLdNodes(b).nodes).includes('"ItemList"')) problems.push("no ItemList structured data");
+      return problems;
+    },
+  });
   await expectResponse("Googlebot  /topics", `${BASE}/topics`, {
     type: /text\/html/i,
     userAgent: GOOGLEBOT,

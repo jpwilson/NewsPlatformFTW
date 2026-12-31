@@ -1,6 +1,7 @@
 /**
  * Crawl paths: the sitemaps' article entries, the Google News sitemap, and
- * (see below) the /latest archive and the crawler HTML for channel pages.
+ * (see below) the /latest archive and the crawler HTML for the channel
+ * directory, channel pages and topic pages.
  *
  * Plain ESM with no npm imports (see SEO.md, "The October 2026 crawler
  * outage"); imported by api/index.ts as ./_lib/crawler-pages.js.
@@ -27,6 +28,9 @@ export const NEWS_WINDOW_HOURS = 48;
 /** Articles per /latest page, and on a channel's crawler page. */
 export const PAGE_SIZE = 50;
 
+/** Row limit of the whole-table scans behind the directory counts. */
+const SCAN_MAX = 2_000_000;
+
 /** Article columns the lists need (the body only feeds the excerpt). */
 export const LIST_COLUMNS = "id, slug, title, content, category, created_at, published_at";
 
@@ -34,7 +38,7 @@ export const LIST_COLUMNS = "id, slug, title, content, category, created_at, pub
 
 /**
  * Crawler and link-preview user agents. The same tokens appear in the
- * `user-agent` rewrites in vercel.json (articles, channels, topics);
+ * `user-agent` rewrites in vercel.json (articles, channels, topics, …);
  * scripts/check-seo.mjs fails if the lists drift apart.
  */
 export const CRAWLER_TOKENS = [
@@ -374,6 +378,80 @@ ${list}
         ],
       },
       mainEntity: itemListJsonLd(articles, { name: `Latest from ${name}`, url: canonical, total }),
+    },
+  });
+}
+
+/**
+ * Channels with at least one published article, most articles first. Two
+ * narrow paged scans joined here: never one query per channel, which once
+ * took the API past its time limit.
+ * @returns {Promise<{ id: number, name: string, about: string, count: number, latestAt: string | null }[]>}
+ */
+export async function loadChannelDirectory(sb) {
+  const [channels, articles] = await Promise.all([
+    fetchAllRows(() => sb.from("channels").select("id, name, description").order("id"), { maxRows: SCAN_MAX }),
+    fetchAllRows(() => sb.from("articles").select("channel_id, created_at, published_at").eq("published", true).order("id"), { maxRows: SCAN_MAX }),
+  ]);
+  const stats = new Map();
+  for (const a of articles) {
+    const st = stats.get(a.channel_id) || { count: 0, latestAt: null };
+    const at = publishedAt(a);
+    st.count++;
+    if (at && (!st.latestAt || Date.parse(at) > Date.parse(st.latestAt))) st.latestAt = at;
+    stats.set(a.channel_id, st);
+  }
+  const about = (c) => deriveExcerpt(String(c.description || ""), 200).replace(/\s+([.,;:!?])/g, "$1");
+  return channels
+    .filter((c) => stats.has(c.id))
+    .map((c) => ({ id: c.id, name: String(c.name || "Channel"), about: about(c), ...stats.get(c.id) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.id - b.id);
+}
+
+/**
+ * The channel directory for crawlers: every channel with published articles.
+ * @param {{ channels: Awaited<ReturnType<typeof loadChannelDirectory>> }} input
+ */
+export function renderChannelsIndexPage({ channels }) {
+  const canonical = `${SITE}/channels`;
+  const urlOf = (c) => `${canonical}/${encodeURIComponent(c.id)}`;
+  const description = `The ${channels.length} independent channels publishing on NewsPlatform, with the number of stories and the latest story date for each.`;
+  const item = (c) => {
+    const date = isoDate(c.latestAt);
+    const latest = date ? ` · latest <time datetime="${escapeHtml(date.toISOString())}">${escapeHtml(DATE_FMT.format(date))}</time>` : "";
+    return `<li class="np-item"><h2><a href="${escapeHtml(urlOf(c))}">${escapeHtml(c.name)}</a></h2><p class="np-meta">${c.count} ${c.count === 1 ? "story" : "stories"}${latest}</p>${
+      c.about ? `<p class="np-excerpt">${escapeHtml(c.about)}</p>` : ""
+    }</li>`;
+  };
+  const list = channels.length ? `<ul class="np-list">${channels.map(item).join("")}</ul>` : `<p class="np-lead">No channels have published yet.</p>`;
+  const main = `<h1>Channels</h1>
+<p class="np-lead">${escapeHtml(description)} Also see the <a href="${SITE}/latest">latest stories</a> and all <a href="${topicUrl("")}">topics</a>.</p>
+${list}`;
+  return documentHtml({
+    title: "Channels — NewsPlatform",
+    description,
+    canonical,
+    header: SITE_HEADER_HTML,
+    main,
+    ld: {
+      "@type": "CollectionPage",
+      name: "Channels",
+      description,
+      url: canonical,
+      isPartOf: { "@type": "WebSite", name: "NewsPlatform", url: `${SITE}/` },
+      breadcrumb: {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "NewsPlatform", item: `${SITE}/` },
+          { "@type": "ListItem", position: 2, name: "Channels", item: canonical },
+        ],
+      },
+      mainEntity: {
+        "@type": "ItemList",
+        name: "Channels",
+        numberOfItems: channels.length,
+        itemListElement: channels.map((c, i) => ({ "@type": "ListItem", position: i + 1, url: urlOf(c), name: c.name })),
+      },
     },
   });
 }

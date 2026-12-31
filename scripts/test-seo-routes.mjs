@@ -317,6 +317,38 @@ section("channel pages for crawlers (api/prerender-article.js)");
 
 /* ------------------------------------------------------------------ RSS */
 
+section("the channel directory for crawlers (/channels)");
+{
+  const data = seed();
+  data.channels[1].description = '<p>A desk with <a href="javascript:alert(1)">markup</a> &amp; entities.</p><script>alert(1)</script>';
+  data.articles.push(article(5, { channel_id: 20, title: "One", published_at: "2026-02-03T00:00:00.000Z" }));
+  data.channels.push({ id: 30, user_id: 1, name: "Draft Desk", slug: "drafts", description: "" });
+  data.articles.push(article(6, { channel_id: 30, status: "draft", published: false }));
+  // More than one page of channels and of articles.
+  for (let i = 0; i < 1100; i++) {
+    data.channels.push({ id: 100 + i, user_id: 1, name: `Desk ${i}`, slug: `desk-${i}`, description: "" });
+    data.articles.push(article(5000 + i, { channel_id: 100 + i }));
+  }
+  stub.reset(data);
+  stub.log.length = 0;
+  const r = await prerenderGet("/channels", GOOGLEBOT);
+  const html = r.body;
+  check("200 HTML, cached 600 s", r.statusCode === 200 && /text\/html/.test(r.headers["content-type"]) && /s-maxage=600/.test(r.headers["cache-control"]), [r.statusCode, r.headers]);
+  check("title, description, canonical, one h1", html.includes("<title>Channels — NewsPlatform</title>") && /<meta name="description" content="The 1102 independent channels/.test(html) && html.includes(`<link rel="canonical" href="${SITE}/channels" />`) && (html.match(/<h1/g) || []).length === 1);
+  const items = html.match(/<li class="np-item">[\s\S]*?<\/li>/g) || [];
+  check("every channel with a published article, once", items.length === 1102, items.length);
+  check("entry: linked escaped name, count, latest date, description", items[0].includes(`<a href="${SITE}/channels/10">Desk &amp; Co</a>`) && items[0].includes("3 stories") && /latest <time datetime="[^"]+">\d{1,2} \w{3} \d{4}<\/time>/.test(items[0]) && items[0].includes("Local reporting daily."), items[0]);
+  const two = items.find((i) => i.includes("/channels/20\"")) || "";
+  check("description as plain text", two.includes("A desk with markup &amp; entities.") && two.includes("1 story ") && two.includes("3 Feb 2026") && !/<script>alert|javascript:/.test(html), two);
+  check("channels with no article or only drafts are left out", !html.includes("/channels/30\"") && !html.includes("Draft Desk"));
+  const ld = ldBlocks(html)[0];
+  check("CollectionPage + BreadcrumbList + ItemList JSON-LD", ld["@type"] === "CollectionPage" && ld.breadcrumb["@type"] === "BreadcrumbList" && ld.mainEntity["@type"] === "ItemList" && ld.mainEntity.numberOfItems === 1102 && ld.mainEntity.itemListElement[0].url === `${SITE}/channels/10`);
+  const reads = stub.log.filter((l) => l.method === "GET");
+  check("a few paged reads, not one per channel", reads.length <= 6, reads.length);
+  check("articles filtered on published=eq.true", reads.filter((l) => l.table === "articles").length > 0 && reads.filter((l) => l.table === "articles").every((l) => /published=eq\.true/.test(l.query)));
+  stub.reset(seed());
+}
+
 section("topic pages for crawlers (api/prerender-article.js)");
 {
   let r = await prerenderGet("/topics/technology", GOOGLEBOT);

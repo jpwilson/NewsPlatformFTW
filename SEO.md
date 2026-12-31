@@ -86,7 +86,7 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 | `/`, `/about`, `/faq`, `/compare/*`, `/alternatives`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
-| `/articles/<id>/<slug>`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
+| `/articles/<id>/<slug>`, `/channels`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
 | `/media/<path>` | `api/media.js` (permanent image URLs) |
 | app routes (`/profile`, `/admin`, `/channels/<id>`, `/articles/<id>/<slug>`, … — see `shared/spa-routes.js`) | `app.html` (SPA shell) |
 | everything else | `api/not-found.js` — a real **404** with `noindex`, not the SPA shell with a 200 |
@@ -106,7 +106,7 @@ only had lowercase `googlebot`/`bingbot`, which do not match the real
 **One crawler list, two places**: `CRAWLER_TOKENS` in
 `api/_lib/crawler-pages.js` (the prerenderer asks `crawlerName()` whether it
 is talking to a crawler) and the `has.value` regex of every user-agent
-rewrite in `vercel.json` (articles, channels and topics). `npm run check:seo` fails if
+rewrite in `vercel.json` (articles, channels, topics, …). `npm run check:seo` fails if
 the rewrites do not all carry the identical regex, if its tokens differ from
 `CRAWLER_TOKENS` (case aside), or if a crawler rewrite sits after the SPA
 rewrite for the same path (it would never fire). Add a crawler in both places.
@@ -145,7 +145,12 @@ articles only (the service key bypasses row-level security, so the
   for articles. It is served by the article prerender function on purpose: it
   uses the same `?path=` rewrite that is proven in production.
 
-Both pages wear the marketing pages' static header and footer.
+- **`/channels`** for crawlers (`renderChannelsIndexPage`): every channel with
+  a published article (link, plain-text description, article count, latest
+  story date), with `CollectionPage` + `ItemList` JSON-LD. Two paged scans
+  joined in memory (`loadChannelDirectory`); never one query per channel.
+
+These pages wear the marketing pages' static header and footer.
 `scripts/gen-site-shell.ts` turns `client/src/content/shell.ts` into plain
 strings in `api/_lib/site-shell.js` (the functions cannot import TypeScript),
 and `scripts/prerender.ts` writes the built stylesheet to `/site.css` under a

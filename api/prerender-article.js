@@ -3,8 +3,8 @@
  * Serves complete, indexable article HTML — full body, OG/Twitter tags, and
  * NewsArticle JSON-LD — to bot user-agents (rewritten here via vercel.json),
  * and the same for channel pages (/channels/<id>: name, description, the
- * latest 50 articles, ItemList JSON-LD) and topic pages (/topics and
- * /topics/<slug>, round 2).
+ * latest 50 articles, ItemList JSON-LD), the channel directory (/channels)
+ * and topic pages (/topics and /topics/<slug>, round 2).
  * Humans never see this; they get the SPA.
  */
 
@@ -16,7 +16,9 @@ import {
   LIST_COLUMNS,
   PAGE_SIZE,
   crawlerName,
+  loadChannelDirectory,
   renderChannelPage,
+  renderChannelsIndexPage,
   renderTopicPage,
   renderTopicsIndexPage,
   topicIndexGroups,
@@ -129,6 +131,15 @@ async function channelPage(req, res, { key, bot }) {
   return res.status(200).send(html);
 }
 
+/** The channel directory for crawlers (/channels). */
+async function channelsIndexPage(req, res, { bot }) {
+  const html = renderChannelsIndexPage({ channels: await loadChannelDirectory(supabase) });
+  await logBotHit(req, bot, { path: '/channels', article_id: null, status: 200 });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
+  return res.status(200).send(html);
+}
+
 /**
  * Topic pages for crawlers: /topics (every indexable topic) and
  * /topics/<slug> (newest 50 articles). Published only: the topic counts and
@@ -215,6 +226,8 @@ export default async function handler(req, res) {
     const shouldProcess = isDev || isTestMode || isCrawler;
 
     if (!shouldProcess) return noStore(res).status(404).end();
+
+    if (/^\/?channels\/?$/.test(String(path))) return await channelsIndexPage(req, res, { bot });
 
     const channelRef = String(path).match(/^\/?channels\/([^/?#]+)\/?$/);
     if (channelRef) {
