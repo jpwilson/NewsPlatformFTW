@@ -42,6 +42,7 @@ const PAGES = [
   "/alternatives",
   // App pages rendered from their React components (client/src/content/app-pages.ts).
   "/advertise",
+  "/pricing",
   "/terms",
   "/privacy",
   "/api-docs",

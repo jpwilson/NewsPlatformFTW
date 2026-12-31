@@ -21,6 +21,7 @@ export const FOOTER_LINKS: { label: string; path: string }[] = [
   { label: "Channels", path: "/channels" },
   { label: "Topics", path: "/topics" },
   { label: "Latest stories", path: "/latest" },
+  { label: "Pricing", path: "/pricing" },
   { label: "Content API", path: "/api-docs" },
   { label: "Advertise", path: "/advertise" },
   { label: "Privacy", path: "/privacy" },
@@ -29,9 +30,9 @@ export const FOOTER_LINKS: { label: string; path: string }[] = [
 
 /** The one-sentence definition reused across pages, llms.txt and JSON-LD. */
 export const ONE_LINER =
-  "NewsPlatform is a free, independent news publishing platform where writers, newsrooms and organisations run their own channels, publish articles, and readers follow the channels they trust.";
+  "NewsPlatform is an independent news publishing platform, free to read and free to start, where writers, newsrooms and organisations run their own channels, publish articles, and readers follow the channels they trust.";
 
 /** Head tags of the home page in the app (the prerendered file carries the full set). */
 export const HOME_TITLE = "NewsPlatform — Independent news publishing platform";
 export const HOME_DESCRIPTION =
-  "NewsPlatform is a free independent news publishing platform. Writers and newsrooms run their own channels, readers follow the channels they trust and get the day's top stories.";
+  "NewsPlatform is an independent news publishing platform, free to start. Writers and newsrooms run their own channels, readers follow the channels they trust and get the day's top stories.";

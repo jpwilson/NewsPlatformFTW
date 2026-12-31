@@ -49,6 +49,7 @@ const ProfilePage = lazyPage(() => import("@/pages/profile-page"));
 const PrivacyPage = lazyPage(() => import("@/pages/privacy-page"));
 const TermsPage = lazyPage(() => import("@/pages/terms-page"));
 const AdvertisePage = lazyPage(() => import("@/pages/advertise-page"));
+const PricingPage = lazyPage(() => import("@/pages/pricing-page"));
 const MarketingRoutePage = lazy(() => import("@/pages/marketing-page"));
 const TopicPage = lazyPage(() => import("@/pages/topic-page"));
 const TopicsPage = lazyPage(() => import("@/pages/topics-page"));
@@ -77,6 +78,7 @@ const ApiDocsRoute = prerenderedPage("/api-docs", ApiDocsPage);
 const PrivacyRoute = prerenderedPage("/privacy", PrivacyPage);
 const TermsRoute = prerenderedPage("/terms", TermsPage);
 const AdvertiseRoute = prerenderedPage("/advertise", AdvertisePage);
+const PricingRoute = prerenderedPage("/pricing", PricingPage);
 
 function RouteFallback() {
   return (
@@ -200,6 +202,7 @@ function Router() {
         <Route path="/privacy" component={PrivacyRoute} />
         <Route path="/terms" component={TermsRoute} />
         <Route path="/advertise" component={AdvertiseRoute} />
+        <Route path="/pricing" component={PricingRoute} />
         <Route path="/api-keys">
           <ApiAccessRouteGuard>
             <ApiKeysPage />

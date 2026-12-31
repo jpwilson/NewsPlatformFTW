@@ -27,6 +27,14 @@ export const APP_PAGES: AppPage[] = [
     name: "Advertise",
   },
   {
+    path: "/pricing",
+    file: "pricing/index.html",
+    title: "Pricing: Free, Pro and Agency plans — NewsPlatform",
+    description:
+      "NewsPlatform plans for businesses and agencies that publish news: start free, or move to Pro or Agency for more channels, unlimited articles and the publishing API.",
+    name: "Pricing",
+  },
+  {
     path: "/terms",
     file: "terms/index.html",
     title: "Terms of Service — NewsPlatform",

@@ -386,6 +386,7 @@ if (BEFORE_ROUND2) {
   // Pages whose text is in the HTML. The old /api address must lead to the API docs.
   for (const [asked, page, words] of [
     ["/advertise", "/advertise", 200],
+    ["/pricing", "/pricing", 300],
     ["/terms", "/terms", 300],
     ["/privacy", "/privacy", 300],
     ["/api-docs", "/api-docs", 300],
