@@ -388,6 +388,10 @@ export default async function handler(req, res) {
     const safeContent = sanitizeArticleHtml(article.content);
     const media = composeArticleMedia({ images: article.images, html: safeContent, origin: SITE });
 
+    // composeArticleMedia edits the HTML as text, so it is sanitised once more:
+    // what is sent is always the sanitiser's own output.
+    const bodyHtml = sanitizeArticleHtml(media.bodyHtml);
+
     // Cards and social previews use the attached cover (lowest order, id).
     const isHttp = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
     const cover = sortImages(article.images).find((img) => img && (img.image_url || img.imageUrl));
@@ -542,7 +546,7 @@ export default async function handler(req, res) {
         channelUrl ? `<a href="${escapeHtml(channelUrl)}">${escapeHtml(channelName)}</a>` : escapeHtml(channelName)
       }${publishedAt ? ` · <time datetime="${escapeHtml(publishedAt)}">${new Date(publishedAt).toDateString()}</time>` : ''}</p>
       ${heroHtml}
-      ${media.bodyHtml || `<p>${escapedDescription}</p>`}
+      ${bodyHtml || `<p>${escapedDescription}</p>`}
       ${galleryHtml}
     </article>
     <nav>

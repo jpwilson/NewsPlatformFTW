@@ -641,7 +641,7 @@ section("article HTML is sanitised on write");
   r = await api.request("PATCH", "/api/articles/100", { headers: owner, body: { content: EDITOR } });
   const saved = row("articles", 100).content;
   const EDITOR_MARKERS = [
-    "<strong>b</strong>", "<em>i</em>", "<u>u</u>", "<s>s</s>", 'href="https://example.com/x"', 'class="text-primary underline"', "<h2>Heading</h2>",
+    "<strong>b</strong>", "<em>i</em>", "<u>u</u>", "<s>s</s>", 'href="https://example.com/x"', "<h2>Heading</h2>",
     "<ul><li><p>one</p></li></ul>", "<blockquote><p>q</p></blockquote>", "<pre><code>let x = 1;</code></pre>",
     `<figure class="article-figure"><img src="${PUBLIC("c/a.jpg")}" alt="Alt" /><figcaption>Cap. Photo: X</figcaption></figure>`,
     '<div class="article-gallery">', '<div class="video-embed"><iframe src="https://www.youtube-nocookie.com/embed/abc123"',

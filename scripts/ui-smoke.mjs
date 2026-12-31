@@ -449,8 +449,50 @@ async function signedInFlow() {
   await context.close();
 }
 
+// 13. An article's HTML in the page: only the format's classes, its own ids, enhanced photos.
+async function articleHtmlFlow() {
+  const { page, context, errors } = await newPage({ width: 1100, height: 800 }, { warm: false });
+  const photo = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a9/Example.jpg/960px-Example.jpg";
+  const content = `<p class="fixed inset-0 z-50" id="comments">Intro <a id="jump" href="#part">to the part</a></p><aside class="callout callout-key flex" data-callout="key"><div class="callout-title">Key</div><div class="callout-body"><p>Body</p></div></aside>${"<p>Text.</p>".repeat(60)}<h2 id="part">Part</h2><figure class="article-figure"><img src="${photo}" alt="A" srcset="https://example.com/x.jpg 9w"></figure><p>End.</p>`;
+  const feed = await fetch(`${base}/api/feed?limit=1`).then((r) => r.json());
+  const id = (feed.items || feed.articles?.items || feed.articles)[0].id;
+  await page.route(new RegExp(`/api/articles/${id}(\\?|$)`), async (route) => {
+    const real = await route.fetch();
+    await route.fulfill({ response: real, json: { ...(await real.json()), content, images: [] } });
+  });
+  await page.goto(`${base}/articles/${id}`, { waitUntil: "domcontentloaded" });
+  const body = page.locator(".article-content");
+  await body.locator("h2").waitFor();
+  const seen = await body.evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;inset:0";
+    el.append(probe);
+    const [a, b] = [probe, el].map((n) => n.getBoundingClientRect());
+    probe.remove();
+    const img = el.querySelector("img");
+    return {
+      classes: [...new Set([...el.querySelectorAll("[class]")].flatMap((n) => [...n.classList]))].sort(),
+      ids: [...el.querySelectorAll("[id]")].map((n) => n.id),
+      img: Object.fromEntries(["loading", "decoding", "srcset", "sizes"].map((n) => [n, img.getAttribute(n)])),
+      inside: Math.abs(a.top - b.top) < 1 && Math.abs(a.height - b.height) < 1 && Math.abs(a.width - b.width) < 1,
+    };
+  });
+  check("article: only the format's classes", seen.classes.join(" ") === "article-figure callout callout-body callout-key callout-title", seen.classes.join(" "));
+  check("article: ids carry the prefix", seen.ids.join(" ") === "user-content-comments user-content-jump user-content-part", seen.ids.join(" "));
+  check("article: photos get lazy loading and Wikimedia sizes", seen.img.loading === "lazy" && seen.img.decoding === "async" && /500px-Example/.test(seen.img.srcset) && !/example\.com/.test(seen.img.srcset) && !!seen.img.sizes, JSON.stringify(seen.img));
+  check("article: positioned content stays inside the article", seen.inside);
+  const atPart = () => page.waitForFunction(() => { const y = document.querySelector("#user-content-part")?.getBoundingClientRect().top; return y >= -5 && y < 700; }, null, { timeout: 4000 }).then(() => true, () => false);
+  await page.locator("#user-content-jump").click();
+  check("article: an in-page link scrolls to its heading", await atPart());
+  await page.goto("about:blank");
+  await page.goto(`${base}/articles/${id}#part`, { waitUntil: "domcontentloaded" });
+  check("article: a link shared with the plain id still works", await atPart());
+  check("article: no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
+}
+
 // Side by side, each in browser contexts of its own (one after the other took over 3 minutes).
-const flows = { "new article": newArticle, "signed in": signedInFlow, counting: countsPeople };
+const flows = { "new article": newArticle, "signed in": signedInFlow, counting: countsPeople, "article html": articleHtmlFlow };
 for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
 await Promise.all(Object.entries(flows).filter(([name]) => name.includes(arg("only") || "")).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
 

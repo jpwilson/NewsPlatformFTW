@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 
+import { ID_PREFIX } from "@shared/article-html-policy";
+
 /**
  * Scroll handling for the single-page app (the browser's own restoration cannot know
  * when a client-rendered page is tall enough):
@@ -66,7 +68,8 @@ function findHashTarget(hash: string): HTMLElement | null {
   } catch {
     /* keep it raw */
   }
-  return document.getElementById(id);
+  // Ids inside an article carry a prefix; a link shared with the plain id still works.
+  return document.getElementById(id) || document.getElementById(ID_PREFIX + id);
 }
 
 /**
