@@ -3,7 +3,8 @@
  *
  * - fetchRemoteImage: a guarded download. http/https only; localhost and
  *   private, loopback and link-local addresses refused (IP literals and DNS
- *   answers); redirects followed by hand, at most 5, each hop re-checked;
+ *   answers), and the connection goes to the address that was checked;
+ *   redirects followed by hand, at most 5, each hop re-checked;
  *   8 s timeout; 10 MB cap; content type AND magic bytes must be
  *   jpeg/png/gif/webp.
  * - storeImageBuffer: content-addressed upload, `c/<sha256:32>.<ext>`; an
@@ -19,7 +20,11 @@
 
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
+import { pipeline } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 import {
   BUCKET,
@@ -57,23 +62,33 @@ function ipv4Private(ip) {
   );
 }
 
-function ipv6Private(ip) {
-  const s = ip.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
-  if (s === "::" || s === "::1") return true;
-  const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/) || s.match(/^::(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return ipv4Private(mapped[1]);
-  const hexMapped = s.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (hexMapped) {
-    const hi = parseInt(hexMapped[1], 16);
-    const lo = parseInt(hexMapped[2], 16);
-    return ipv4Private(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+/** The eight 16-bit groups of a valid IPv6 address. */
+function ipv6Groups(ip) {
+  let s = ip;
+  const v4 = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number);
+    s = s.slice(0, v4.index) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
   }
-  const first = parseInt(s.split(":")[0] || "0", 16);
+  const [head, tail] = s.split("::").map((part) => (part ? part.split(":") : []));
+  const groups = tail ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head;
+  return groups.map((g) => parseInt(g, 16));
+}
+
+function ipv6Private(ip) {
+  const g = ipv6Groups(ip.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0]);
+  if (g.slice(0, 5).every((n) => n === 0)) {
+    // ::ffff:0:0/96 is an IPv4 address; ::/96 (unspecified, loopback, the old
+    // IPv4-compatible form) and the rest of ::/80 are never public.
+    return g[5] === 0xffff ? ipv4Private([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255].join(".")) : true;
+  }
   return (
-    (first & 0xfe00) === 0xfc00 || // fc00::/7 unique local
-    (first & 0xffc0) === 0xfe80 || // fe80::/10 link local
-    (first & 0xff00) === 0xff00 || // multicast
-    s.startsWith("64:ff9b:") // NAT64 (can reach IPv4 private space)
+    (g[0] & 0xfe00) === 0xfc00 || // fc00::/7 unique local
+    (g[0] & 0xffc0) === 0xfe80 || // fe80::/10 link local
+    (g[0] & 0xffc0) === 0xfec0 || // fec0::/10 site local (old)
+    (g[0] & 0xff00) === 0xff00 || // multicast
+    g[0] === 0x2002 || // 2002::/16 6to4 (carries an IPv4 address)
+    (g[0] === 0x64 && g[1] === 0xff9b) // NAT64 (can reach IPv4 private space)
   );
 }
 
@@ -95,8 +110,13 @@ function allowedForTests(url) {
   return list.includes(url.host);
 }
 
-/** Throws a coded error unless `url` is a public http(s) URL. */
-export async function assertPublicUrl(rawUrl) {
+/**
+ * The parsed URL and the addresses its host was checked at, or a coded error
+ * unless it is a public http(s) URL. `addresses` is null for an IP literal and
+ * for the tests' own servers: there is no name to resolve again.
+ * @returns {Promise<{ url: URL, addresses: { address: string, family: number }[] | null }>}
+ */
+async function resolvePublicUrl(rawUrl) {
   let url;
   try {
     url = new URL(rawUrl);
@@ -105,25 +125,30 @@ export async function assertPublicUrl(rawUrl) {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw ingestError("invalid_url", "Only http and https URLs");
   if (url.username || url.password) throw ingestError("blocked_url", "Credentials in URL");
-  if (allowedForTests(url)) return url;
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (allowedForTests(url)) return { url, addresses: null };
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) {
     throw ingestError("blocked_url", "Host not allowed");
   }
   if (isIP(host)) {
     if (isPrivateAddress(host)) throw ingestError("blocked_url", "Private address not allowed");
-    return url;
+    return { url, addresses: null };
   }
-  let answers;
+  let addresses;
   try {
-    answers = await lookup(host, { all: true, verbatim: true });
+    addresses = await lookup(host, { all: true, verbatim: true });
   } catch {
     throw ingestError("download_failed", "Host did not resolve");
   }
-  if (!answers.length || answers.some((a) => isPrivateAddress(a.address))) {
+  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) {
     throw ingestError("blocked_url", "Host resolves to a private address");
   }
-  return url;
+  return { url, addresses };
+}
+
+/** Throws a coded error unless `url` is a public http(s) URL. */
+export async function assertPublicUrl(rawUrl) {
+  return (await resolvePublicUrl(rawUrl)).url;
 }
 
 function ingestError(reason, message) {
@@ -224,30 +249,74 @@ export function imageSize(bytes) {
   return null;
 }
 
+/** The body as bytes; leaving the loop early closes the connection. */
 async function readCapped(response, limit) {
   const len = Number(response.headers.get("content-length"));
-  if (Number.isFinite(len) && len > limit) throw ingestError("too_large", "Image larger than 10 MB");
-  const reader = response.body?.getReader?.();
-  if (!reader) {
-    const buf = Buffer.from(await response.arrayBuffer());
-    if (buf.length > limit) throw ingestError("too_large", "Image larger than 10 MB");
-    return buf;
+  if (Number.isFinite(len) && len > limit) {
+    discard(response);
+    throw ingestError("too_large", "Image larger than 10 MB");
   }
   const chunks = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > limit) {
-      try {
-        await reader.cancel();
-      } catch {}
-      throw ingestError("too_large", "Image larger than 10 MB");
-    }
-    chunks.push(Buffer.from(value));
+  for await (const chunk of response.body || []) {
+    size += chunk.length;
+    if (size > limit) throw ingestError("too_large", "Image larger than 10 MB");
+    chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
+}
+
+/** Drop a response body nobody will read (a node stream, or a fetch body). */
+function discard({ body }) {
+  if (body?.destroy) body.destroy();
+  else body?.cancel?.().catch(() => {});
+}
+
+const DECODERS = new Map([
+  ["gzip", createGunzip],
+  ["x-gzip", createGunzip],
+  ["deflate", createInflate],
+  ["br", createBrotliDecompress],
+]);
+
+/**
+ * One GET, connected to one of `addresses`: the name is not resolved a second
+ * time. The host name is still what TLS verifies and what the Host header says.
+ * Redirects are returned, not followed.
+ * @returns {Promise<{ status: number, headers: { get(name: string): string | null }, body: import("node:stream").Readable }>}
+ */
+export function pinnedGet(url, addresses, { headers, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = (url.protocol === "https:" ? https : http).get(
+      url,
+      {
+        agent: false,
+        headers: { ...headers, "Accept-Encoding": "identity" },
+        signal,
+        ...(addresses && {
+          lookup: (_host, options, callback) =>
+            options?.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family),
+        }),
+      },
+      (res) => {
+        const decoder = DECODERS.get(String(res.headers["content-encoding"] || "").trim().toLowerCase())?.();
+        const body = decoder ? pipeline(res, decoder, () => {}) : res;
+        // A broken download is reported to whoever reads the body, if anyone does.
+        body.on("error", () => {});
+        resolve({
+          status: res.statusCode || 0,
+          headers: {
+            get: (name) => {
+              const value = res.headers[name.toLowerCase()];
+              return value === undefined ? null : String(value);
+            },
+          },
+          body,
+        });
+      }
+    );
+    req.on("error", reject);
+  });
 }
 
 /**
@@ -256,45 +325,39 @@ async function readCapped(response, limit) {
  * invalid_url | blocked_url | download_failed | timeout | too_large |
  * unsupported_type.
  */
-export async function fetchRemoteImage(rawUrl, { timeoutMs = FETCH_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+export async function fetchRemoteImage(rawUrl, { timeoutMs = FETCH_TIMEOUT_MS, fetchImpl } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     let current = rawUrl;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const url = await assertPublicUrl(current);
+      const { url, addresses } = await resolvePublicUrl(current);
       let response;
       try {
-        response = await fetchImpl(url.href, {
-          redirect: "manual",
+        const init = {
           signal: controller.signal,
           headers: { "User-Agent": USER_AGENT, Accept: "image/jpeg,image/png,image/gif,image/webp;q=0.9,*/*;q=0.1" },
-        });
+        };
+        response = fetchImpl ? await fetchImpl(url.href, { redirect: "manual", ...init }) : await pinnedGet(url, addresses, init);
       } catch (err) {
         if (controller.signal.aborted) throw ingestError("timeout", "Download timed out");
         throw ingestError("download_failed", "Download failed");
       }
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
-        try {
-          await response.body?.cancel();
-        } catch {}
+        discard(response);
         if (!location) throw ingestError("download_failed", "Redirect without a location");
         if (hop === MAX_REDIRECTS) throw ingestError("download_failed", "Too many redirects");
         current = new URL(location, url).href;
         continue;
       }
       if (response.status !== 200) {
-        try {
-          await response.body?.cancel();
-        } catch {}
+        discard(response);
         throw ingestError("download_failed", `HTTP ${response.status}`);
       }
       const declared = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (!EXT[declared]) {
-        try {
-          await response.body?.cancel();
-        } catch {}
+        discard(response);
         throw ingestError("unsupported_type", `Unsupported type ${declared || "(none)"}`);
       }
       let buffer;
