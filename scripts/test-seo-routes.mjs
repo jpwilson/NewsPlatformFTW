@@ -136,6 +136,8 @@ const ldBlocks = (html) => [...html.matchAll(/<script type="application\/ld\+jso
 section("GET /sitemap.xml");
 {
   const data = seed();
+  data.channels.push({ id: 30, user_id: 1, name: "Draft Desk", slug: "drafts", description: "" });
+  data.articles.push(article(5, { channel_id: 30, status: "draft", published: false }));
   // More than two pages of 1,000 rows: a single query would be truncated.
   for (let i = 0; i < 2100; i++) data.articles.push(article(1000 + i, { created_at: new Date(Date.UTC(2025, 0, 1) + i * 60000).toISOString() }));
   stub.reset(data);
@@ -154,7 +156,9 @@ section("GET /sitemap.xml");
     r.text.match(/<url><loc>[^<]*\/articles\/1\/[\s\S]*?<\/url>/)?.[0]
   );
   check("no signed URL anywhere", !r.text.includes("token=") && !r.text.includes("/object/sign/"));
-  check("channels listed", r.text.includes(`<loc>${SITE}/channels/10</loc>`) && r.text.includes(`<loc>${SITE}/channels/20</loc>`));
+  check("channels with a published article listed, once", r.text.split(`<loc>${SITE}/channels/10</loc>`).length === 2);
+  check("channels without one (none, or only a draft) not listed", !r.text.includes("/channels/20<") && !r.text.includes("/channels/30<"));
+  check("no query per channel", stub.log.filter((l) => l.table === "channels").length === 0, stub.log.filter((l) => l.table === "channels").length);
   check("topic index and indexable topics listed (3+ articles)", r.text.includes(`<loc>${SITE}/topics</loc>`) && /<loc>https:\/\/www\.newsplatform\.org\/topics\/technology<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/.test(r.text));
   check("thin and draft-only topics not listed", !r.text.includes("/topics/artificial-intelligence") && !r.text.includes("/topics/chess") && !r.text.includes("/topics/secrets"));
 }

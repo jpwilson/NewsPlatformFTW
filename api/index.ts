@@ -5702,14 +5702,13 @@ app.get("/sitemap.xml", async (req, res) => {
     const articles = await fetchAllRows(() =>
       supabase
         .from("articles")
-        .select("id, slug, created_at, published_at, last_edited, images:article_images ( id, image_url, order )")
+        .select("id, slug, channel_id, created_at, published_at, last_edited, images:article_images ( id, image_url, order )")
         .eq("published", true)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
     );
-    const channels = await fetchAllRows(() =>
-      supabase.from("channels").select("id").order("id", { ascending: true })
-    );
+    // Channels with a published article only: an empty channel page is thin.
+    const channelIds = [...new Set(articles.map((a) => a.channel_id).filter((id) => id != null))].sort((a, b) => a - b);
     // Topic pages with 3+ published articles (thinner ones are noindex).
     const topics = (await loadTopicIndex(supabase)).list().filter((t) => t.indexable);
 
@@ -5733,9 +5732,9 @@ app.get("/sitemap.xml", async (req, res) => {
       `<url><loc>${SITE_BASE}/privacy</loc><priority>0.2</priority></url>`,
       `<url><loc>${SITE_BASE}/terms</loc><priority>0.2</priority></url>`,
     ];
-    for (const c of channels || []) {
+    for (const id of channelIds) {
       urls.push(
-        `<url><loc>${SITE_BASE}/channels/${c.id}</loc><changefreq>daily</changefreq><priority>0.6</priority></url>`
+        `<url><loc>${SITE_BASE}/channels/${id}</loc><changefreq>daily</changefreq><priority>0.6</priority></url>`
       );
     }
     for (const t of topics) {

@@ -179,7 +179,7 @@ Crawler hits on article, channel and `/latest` pages are logged through
 
 | URL | Contents |
 |---|---|
-| `/sitemap.xml` | Home, marketing pages, `/topics` and every indexable topic (`lastmod` = its newest article), every channel and every published article. Read from the database in pages of 1,000 (one large query is silently cut at Supabase's row cap). Each article carries `lastmod` = its publish date and its cover as `image:image` (absolute `/media/` URL). |
+| `/sitemap.xml` | Home, marketing pages, `/topics` and every indexable topic (`lastmod` = its newest article), every channel with at least one published article, and every published article. Read from the database in pages of 1,000 (one large query is silently cut at Supabase's row cap). Each article carries `lastmod` = its publish date and its cover as `image:image` (absolute `/media/` URL). |
 | `/news-sitemap.xml` | Google News: published articles from the last 48 hours (at most 1,000), with `news:publication` (NewsPlatform, `en`), `news:publication_date`, `news:title` and the cover as `image:image`. Empty (but valid) when nothing was published in 48 hours. |
 | `/rss.xml`, `/channels/<id>/rss.xml` | The latest 50 articles: `description` is the excerpt (standfirst or first paragraph), `content:encoded` the full body through the server sanitiser with absolute `/media/` photo URLs, `enclosure` the cover, plus `atom:link rel="self"`. |
 
