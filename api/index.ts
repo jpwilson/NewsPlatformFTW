@@ -1964,8 +1964,26 @@ app.get("/api/user/channels", async (req, res) => {
       });
     }
 
+    // Same counts as GET /api/channels. The navbar and editor need this list
+    // too, so a failed count leaves the counts out instead of failing it.
+    const stats = await channelStats(supabase).catch((err: unknown) => {
+      console.error("Error counting user channels:", err);
+      return null;
+    });
+
     res.setHeader("Cache-Control", "private, no-store");
-    return res.json((channels || []).map((c) => ({ ...c, userId: c.user_id ?? null })));
+    return res.json(
+      (channels || []).map((c) => {
+        const channel = { ...c, userId: c.user_id ?? null };
+        if (!stats) return channel;
+        const st = stats.get(Number(c.id)) || { subscribers: 0, articles: 0 };
+        return {
+          ...channel,
+          subscriberCount: st.subscribers + (c.admin_subscriber_count || 0),
+          articleCount: st.articles,
+        };
+      })
+    );
   } catch (error) {
     console.error("Error in /api/user/channels endpoint:", error);
     return res.status(500).json({

@@ -448,6 +448,7 @@ section("Changed legacy routes");
 
   r = await api.request("GET", "/api/user/channels", { headers: me });
   check("GET /api/user/channels: own channels with userId", r.status === 200 && r.json.length > 0 && r.json.every((c) => c.userId === DEMO.userId), r.json);
+  check("  article and subscriber counts exact", r.json.every((c) => c.articleCount === db.articles.filter((a) => a.channel_id === c.id && a.published).length && c.subscriberCount === db.subscriptions.filter((s) => s.channel_id === c.id).length + (c.admin_subscriber_count || 0)), r.json.map((c) => [c.id, c.articleCount, c.subscriberCount]));
   const userReads = stub.log.filter((l) => l.table === "users" && /limit=10/.test(l.query));
   check("  no debug reads of other users", userReads.length === 0, userReads.length);
 }

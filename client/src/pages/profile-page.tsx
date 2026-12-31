@@ -179,44 +179,6 @@ export default function ProfilePage() {
   // Combine owned channels from both sources
   const combinedOwnedChannels = useMemo(() => ownedChannels ?? [], [ownedChannels]);
 
-  // Fetch article counts for each channel
-  const [channelArticleCounts, setChannelArticleCounts] = useState<
-    Record<number, number>
-  >({});
-
-  useEffect(() => {
-    const fetchArticleCounts = async () => {
-      if (!combinedOwnedChannels?.length) return;
-
-      const counts: Record<number, number> = {};
-
-      await Promise.all(
-        combinedOwnedChannels.map(async (channel) => {
-          try {
-            const response = await fetch(
-              `/api/channels/${channel.id}/articles`
-            );
-            if (response.ok) {
-              const articles = await response.json();
-              counts[channel.id] = Array.isArray(articles)
-                ? articles.length
-                : 0;
-            }
-          } catch (error) {
-            console.error(
-              `Error fetching articles for channel ${channel.id}:`,
-              error
-            );
-          }
-        })
-      );
-
-      setChannelArticleCounts(counts);
-    };
-
-    fetchArticleCounts();
-  }, [combinedOwnedChannels]);
-
   // Combine subscriptions from both sources
   const combinedSubscribedChannels = useMemo(() => {
     if (subscribedChannels?.length) {
@@ -790,10 +752,10 @@ export default function ProfilePage() {
                             {channel.description}
                           </TableCell>
                           <TableCell className="text-center">
-                            {(channel as any).subscriberCount || 0}
+                            {(channel as any).subscriberCount ?? "–"}
                           </TableCell>
                           <TableCell className="text-center">
-                            {channelArticleCounts[channel.id] ?? 0}
+                            {(channel as any).articleCount ?? "–"}
                           </TableCell>
                         </TableRow>
                       ))}
