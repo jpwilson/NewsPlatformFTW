@@ -13,6 +13,7 @@ import {
   setDek,
   sortImages,
   storeMediaUrls,
+  stripTags,
   toStoredUrl,
 } from "../shared/article-media.js";
 import { installJsonImageRewrite } from "./_lib/json-image-rewrite.js";
@@ -1131,8 +1132,7 @@ app.get("/api/articles", async (req, res) => {
             // Slim the list payload: cards need an excerpt + word count, not
             // the full body (full bodies made this response megabytes; the
             // article page fetches its own full content).
-            const plainText = String(article.content || "")
-              .replace(/<[^>]+>/g, " ")
+            const plainText = stripTags(article.content, Infinity)
               .replace(/\s+/g, " ")
               .trim();
             article.wordCount = plainText ? plainText.split(" ").length : 0;
@@ -5791,7 +5791,7 @@ app.get("/api/ai/latest-stories", async (req, res) => {
           url: `https://www.newsplatform.org/articles/${article.id}${article.slug ? `/${article.slug}` : ""}`,
           // Strip tags first, then cut: cutting first could leave half a tag
           // such as `<img src=x onerror=` in the text.
-          excerpt: article.content ? article.content.replace(/<[^>]*>/g, ' ').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 300) + '...' : '',
+          excerpt: article.content ? stripTags(article.content).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 300) + '...' : '',
           category: article.category,
           location: article.location,
           published_at: article.published_at || article.created_at,
