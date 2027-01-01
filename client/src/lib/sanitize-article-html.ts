@@ -8,6 +8,8 @@
 
 import DOMPurify from "dompurify";
 
+import { bodyImageAttrs } from "@/lib/responsive-image";
+
 import {
   ALLOWED_DATA_ATTRS,
   ALLOWED_STYLE_PROPS,
@@ -16,6 +18,7 @@ import {
   isAllowedIframeUrl,
   isOutboundUrl,
   OUTBOUND_REL,
+  scopeAttr,
 } from "@shared/article-html-policy";
 
 const ALLOWED_ATTR = allAllowedAttrs();
@@ -45,13 +48,35 @@ export function filterStyle(style: string | null): string | null {
   return kept.length ? kept.join(";") : null;
 }
 
+/**
+ * Lazy loading, async decoding and (for Wikimedia photos) `srcset` + `sizes`,
+ * set on the element itself. An author's own `srcset` is not kept, as on the
+ * server.
+ */
+function enhanceImage(img: Element) {
+  img.removeAttribute("srcset");
+  img.removeAttribute("sizes");
+  const attrs = bodyImageAttrs(img.getAttribute("src") || "");
+  for (const [name, value] of Object.entries(attrs)) {
+    if (!img.hasAttribute(name)) img.setAttribute(name, value);
+  }
+}
+
 function installHooks() {
   if (hooksInstalled) return;
   hooksInstalled = true;
+  // Classes, ids and in-page links. Before DOMPurify's own check, which drops
+  // an id that is also a DOM property ("part", "title"); with the prefix it is not.
+  DOMPurify.addHook("uponSanitizeAttribute", (_node, data) => {
+    const scoped = scopeAttr(data.attrName, data.attrValue);
+    if (scoped === null) data.keepAttr = false;
+    else data.attrValue = scoped;
+  });
   // DOMPurify's allowlist is global rather than per-element, so restrict the
   // one element where the target host matters: video embeds.
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     if (!(node instanceof Element)) return;
+    if (node.tagName === "IMG") enhanceImage(node);
     // Inline styles: keep only allowlisted declarations (F-16), so the
     // browser matches the server sanitiser.
     if (node.hasAttribute("style")) {
@@ -65,6 +90,10 @@ function installHooks() {
   });
 }
 
+/**
+ * Safe HTML for an article body, images already enhanced. It must be the last
+ * step before the HTML reaches the page: nothing may edit the returned string.
+ */
 export function sanitizeArticleHtml(html: string): string {
   if (!html) return "";
   installHooks();

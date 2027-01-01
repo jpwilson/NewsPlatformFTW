@@ -24,8 +24,9 @@ export declare function deleteArticle(
   article: { id: number },
   options?: { permanent?: boolean }
 ): Promise<{ id: number; deleted: boolean; unpublished?: boolean; status?: string }>;
-export declare function previewToken(articleId: number | string, secret: string): string;
-export declare function isValidPreviewToken(articleId: number | string, token: unknown, secret: string): boolean;
+export declare const PREVIEW_DAYS: number;
+export declare function previewToken(articleId: number | string, secret: string, now?: number): string;
+export declare function isValidPreviewToken(articleId: number | string, token: unknown, secret: string, now?: number): boolean;
 export declare function serializeArticle(
   sb: any,
   article: any,

@@ -8,6 +8,7 @@
  */
 
 import http from "node:http";
+import { gzipSync } from "node:zlib";
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -57,6 +58,7 @@ const images = http.createServer((req, res) => {
     case "/svg": return send(200, "image/svg+xml", "<svg/>");
     case "/big.jpg": return send(200, "image/jpeg", Buffer.concat([JPEG, Buffer.alloc(10 * 1024 * 1024 + 10)]));
     case "/missing.jpg": return send(404, "text/plain", "no");
+    case "/gzip.jpg": return send(200, "image/jpeg", gzipSync(JPEG), { "content-encoding": "gzip" });
     case "/redirect": return send(302, "text/plain", "", { location: "/a.jpg" });
     case "/redirect-private": return send(302, "text/plain", "", { location: "http://10.0.0.1/x.jpg" });
     case "/redirect-localhost": return send(302, "text/plain", "", { location: `http://localhost:${images.address().port}/a.jpg` });
@@ -79,10 +81,10 @@ const sb = createClient(stub.url, "test-service-key");
 const PUBLIC = (p) => `${stub.url}/storage/v1/object/public/article-images/${p}`;
 
 console.log("\naddress guards:");
-for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "::1", "::", "fe80::1", "fc00::1", "fd12::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1", "224.0.0.1"]) {
+for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "::1", "::", "fe80::1", "fc00::1", "fd12::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1", "224.0.0.1", "::7f00:1", "::8.8.8.8", "2002:808:808::1", "fec0::1", "feff::1"]) {
   check(`private: ${ip}`, ingest.isPrivateAddress(ip));
 }
-for (const ip of ["8.8.8.8", "172.32.0.1", "2606:4700::1111", "1.1.1.1"]) check(`public: ${ip}`, !ingest.isPrivateAddress(ip));
+for (const ip of ["8.8.8.8", "172.32.0.1", "2606:4700::1111", "1.1.1.1", "2001:4860:4860::8888", "::ffff:8.8.8.8", "2606:4700:0:0:0:0:0:1111"]) check(`public: ${ip}`, !ingest.isPrivateAddress(ip));
 
 const reason = async (p) => {
   try {
@@ -98,6 +100,7 @@ check("loopback literal refused", (await reason(ingest.assertPublicUrl("http://1
 check("decimal loopback refused", (await reason(ingest.assertPublicUrl("http://2130706433/a.jpg"))) === "blocked_url");
 check("IPv6 loopback refused", (await reason(ingest.assertPublicUrl("http://[::1]/a.jpg"))) === "blocked_url");
 check("metadata address refused", (await reason(ingest.assertPublicUrl("http://169.254.169.254/latest"))) === "blocked_url");
+check("a closing dot on the host changes nothing", (await reason(ingest.assertPublicUrl("http://localhost./a.jpg"))) === "blocked_url");
 check("credentials in URL refused", (await reason(ingest.assertPublicUrl("http://u:p@example.com/a.jpg"))) === "blocked_url");
 {
   process.env.VERCEL = "1";
@@ -118,6 +121,29 @@ console.log("\nfetchRemoteImage:");
   check("over 10 MB refused", (await reason(ingest.fetchRemoteImage(`${IMG}/big.jpg`))) === "too_large");
   check("404 → download_failed", (await reason(ingest.fetchRemoteImage(`${IMG}/missing.jpg`))) === "download_failed");
   check("timeout", (await reason(ingest.fetchRemoteImage(`${IMG}/slow.jpg`, { timeoutMs: 300 }))) === "timeout");
+}
+
+console.log("\npinnedGet:");
+{
+  // The name below does not exist: only the given address can answer.
+  const port = images.address().port;
+  const seen = [];
+  images.on("request", (req) => seen.push(req.headers.host));
+  const read = async (res) => {
+    const chunks = [];
+    for await (const c of res.body) chunks.push(c);
+    return Buffer.concat(chunks);
+  };
+  const here = [{ address: "127.0.0.1", family: 4 }];
+  const res = await ingest.pinnedGet(new URL(`http://photos.invalid:${port}/a.jpg`), here);
+  check("connects to the address it is given", res.status === 200 && (await read(res)).equals(JPEG));
+  check("the Host header is the URL's own", seen.at(-1) === `photos.invalid:${port}`, seen.at(-1));
+  const redirect = await ingest.pinnedGet(new URL(`http://photos.invalid:${port}/redirect`), here);
+  redirect.body.destroy();
+  check("a redirect is returned, not followed", redirect.status === 302 && redirect.headers.get("Location") === "/a.jpg");
+  const two = await ingest.pinnedGet(new URL(`http://photos.invalid:${port}/a.jpg`), [{ address: "127.0.0.2", family: 4 }, ...here]).then(read).catch((e) => e);
+  check("tries the next checked address when one does not answer", Buffer.isBuffer(two) && two.equals(JPEG), String(two?.message));
+  check("a compressed answer is decoded", (await read(await ingest.pinnedGet(new URL(`http://photos.invalid:${port}/gzip.jpg`), here))).equals(JPEG));
 }
 
 console.log("\nstoreImageBuffer:");

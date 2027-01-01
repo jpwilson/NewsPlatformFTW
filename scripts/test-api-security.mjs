@@ -23,7 +23,7 @@ const USERS = {
   // A verified user with no profile row, whose email local part equals the
   // username of an unbound legacy row.
   "tok-unbound": { id: "uid-unbound", email: "legacy@attacker.example" },
-  // A new user whose email local part equals an existing username.
+  // Another new user.
   "tok-clash": { id: "uid-clash", email: "owner@elsewhere.example" },
   "tok-new": { id: "uid-new", email: "new.person+x@example.com" },
 };
@@ -357,15 +357,15 @@ for (const route of ["/api/user", "/api/user/channels", "/api/user/subscriptions
   const created = db.users.find((u) => u.supabase_uid === "uid-new");
   check("callback creates the profile for the token's uid", r.status === 200 && !!created && r.json?.user?.id === created?.id, r.text);
   check("callback ignores body uid/email (owner row untouched, not returned)", r.json?.user?.id !== 10 && db.users.filter((u) => u.supabase_uid === "uid-owner").length === 1);
-  check("callback username comes from the verified email, sanitised", created?.username === "newpersonx", created?.username);
+  check("callback username is neutral", /^user_[0-9a-f]{8}$/.test(created?.username || ""), created?.username);
   check("callback response has only id, username, description, created_at",
     r.json?.user && Object.keys(r.json.user).sort().join(",") === "created_at,description,id,username", r.text);
 
   reset();
   r = await request("POST", "/api/auth/supabase-callback", { token: "tok-clash", body: {} });
   const clash = db.users.find((u) => u.supabase_uid === "uid-clash");
-  check("callback on a username clash creates a suffixed username, never the existing row",
-    r.status === 200 && clash && /^owner_[0-9a-f]{4}$/.test(clash.username) && r.json?.user?.id === clash.id && db.users.find((u) => u.id === 10).supabase_uid === "uid-owner",
+  check("callback for a second new account creates its own row, never an existing one",
+    r.status === 200 && clash && /^user_[0-9a-f]{8}$/.test(clash.username) && r.json?.user?.id === clash.id && db.users.find((u) => u.id === 10).supabase_uid === "uid-owner",
     `${r.status} ${r.text}`);
 
   reset();

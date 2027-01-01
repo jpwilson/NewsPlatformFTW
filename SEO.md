@@ -135,8 +135,19 @@ Two things the prerenderer must keep doing, both covered by
   the allowlist in `shared/article-html-policy.js` — the same policy the
   browser renderer uses via `client/src/lib/sanitize-article-html.ts`, so the
   SPA and the crawler HTML render the same thing. `<iframe>` is limited to
-  YouTube/Vimeo hosts, and JSON-LD is serialised with `<`, `>` and `&`
+  YouTube/Vimeo hosts, only the article format's own classes are kept, ids get
+  the prefix `user-content-` (in-page links follow), and JSON-LD is serialised with `<`, `>` and `&`
   escaped so a headline cannot terminate the `<script>` element.
+
+The sanitiser is the last step on both sides: nothing edits the HTML as text
+after it.
+
+**Content-Security-Policy.** `vercel.json` sends it as
+`Content-Security-Policy-Report-Only`: browsers report, nothing is blocked, and
+with no report address set the reports only appear in the browser console. Each
+inline script is listed by its hash. After changing one (`client/index.html`,
+`client/auth-callback.html`), `npm run check:seo` fails and prints the new hash.
+A new outside service (script, API, embed) needs its host added too.
 
 ### The homepage
 

@@ -240,6 +240,29 @@ check("raw-text element payloads stay inert", leaked.length === 0, leaked.join("
 const rels = sanitizeArticleHtml('<a href="https://shop.example/" rel="dofollow">a</a><a href="https://www.newsplatform.org/faq" rel="x">b</a><a href="/about">c</a>');
 check("outbound links are ugc nofollow, own links are not", rels === '<a href="https://shop.example/" rel="ugc nofollow noopener">a</a><a href="https://www.newsplatform.org/faq">b</a><a href="/about">c</a>', rels);
 
+// Classes, ids and in-page links: only the article format's own.
+{
+  const { ALLOWED_CLASSES, ID_PREFIX } = await import("../shared/article-html-policy.js");
+  const once = sanitizeArticleHtml(
+    '<p class="callout fixed p-4 callout-key" id="root">a</p><a href="#s1" class="flex">b</a><h2 id="s1">c</h2><table class="article-table"><tr><th id="h1">d</th><td headers="h1 h2" style="position:fixed;text-align:right">e</td></tr></table><a href="#">f</a><p id="two words" class="">g</p>'
+  );
+  check("only the format's classes are kept", once.includes('<p class="callout callout-key" id="user-content-root">') && !/fixed|flex|p-4/.test(once), once);
+  check("ids carry the prefix and in-page links follow them", once.includes('<a href="#user-content-s1">b</a><h2 id="user-content-s1">') && once.includes('headers="user-content-h1 user-content-h2"') && once.includes('<a href="#">f</a>'), once);
+  check("only text-align is kept from a style", once.includes('style="text-align:right"') && !once.includes("position"), once);
+  check("sanitising twice changes nothing", sanitizeArticleHtml(once) === once);
+
+  // Every class the converter and the editor write must be on the list.
+  const sources = ["../server/markdown-to-html.ts", "../client/src/components/editor-extensions.tsx"].map((f) => fs.readFileSync(new URL(f, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+  const written = new Set([...sources.join("\n").matchAll(/class(?:="|: ["`])([^"`]*)["`]/g)].flatMap((m) => m[1].split(/\s+/)).filter((c) => c && !c.includes("$")));
+  const missing = [...written].filter((c) => !ALLOWED_CLASSES.includes(c));
+  check(`the ${written.size} classes the converter and the editor write are allowed`, written.size >= 12 && missing.length === 0, missing.join(" "));
+
+  rows = [{ ...published, content: '<p class="article-dek">Dek.</p><p id="main" class="fixed">Body <a href="#main">up</a></p><img src="/a.jpg" alt="x > y">' }];
+  moreRows = [];
+  const page = (await get("/articles/42/slug")).body;
+  check("the page's body is the sanitiser's own output", page.includes(sanitizeArticleHtml(`<p id="${ID_PREFIX}main">Body <a href="#main">up</a></p><img src="/a.jpg" alt="x > y">`)), page.split("<body>")[1]?.slice(0, 600));
+}
+
 // 6. Images: cover rule, duplicates, permanent URLs (shared/article-media.js).
 const SB = "https://mwrhaqghxatfwzsjjfrv.supabase.co";
 const signed = (p) => `${SB}/storage/v1/object/sign/article-images/${p}?token=fixture-token`;

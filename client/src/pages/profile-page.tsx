@@ -1,5 +1,6 @@
 import { useAuth } from "@/hooks/use-auth";
 import { NavigationBar } from "@/components/navigation-bar";
+import { UsernameForm } from "@/components/username-form";
 import { Redirect, Link, useParams, useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Channel, User } from "@shared/schema";
@@ -457,6 +458,7 @@ export default function ProfilePage() {
               ? formatDate(displayUser.created_at)
               : "Date not available"}
           </p>
+          <UsernameForm profileId={displayUser.id} />
 
           <div className="mt-4">
             <h2 className="text-sm font-medium text-muted-foreground mb-1">

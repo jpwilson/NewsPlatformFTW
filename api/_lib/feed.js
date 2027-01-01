@@ -23,7 +23,7 @@
  * Types: feed.d.ts.
  */
 
-import { deriveExcerpt, readMinutes, sortImages, splitCaptionCredit } from "../../shared/article-media.js";
+import { deriveExcerpt, readMinutes, sortImages, splitCaptionCredit, stripTags } from "../../shared/article-media.js";
 import { fetchAllRows } from "./crawler-pages.js";
 import { loadTopicIndex } from "./topics.js";
 
@@ -403,10 +403,12 @@ export function channelStats(sb, { maxAgeMs = STATS_MS } = {}) {
   return promise;
 }
 
+/** Characters of a stored channel description that are read for its summary. */
+const MAX_DESCRIPTION_INPUT = 20_000;
+
 /** Plain text of a channel description, at most `max` characters. */
 const plainText = (html, max) => {
-  const t = String(html || "")
-    .replace(/<[^>]*>/g, " ")
+  const t = stripTags(html || "", MAX_DESCRIPTION_INPUT)
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
@@ -436,8 +438,9 @@ export async function channelList(sb, { description = false } = {}) {
     ),
   ]);
   return rows
+    .filter((c) => (stats.get(Number(c.id))?.articles || 0) > 0)
     .map((c) => {
-      const st = stats.get(Number(c.id)) || { subscribers: 0, articles: 0 };
+      const st = stats.get(Number(c.id));
       const item = {
         id: c.id,
         name: c.name || "",
@@ -450,7 +453,6 @@ export async function channelList(sb, { description = false } = {}) {
       if (description) item.description = plainText(c.description, 160);
       return item;
     })
-    .filter((c) => c.articleCount > 0)
     .sort((a, b) => b.subscribers - a.subscribers || b.articleCount - a.articleCount || a.id - b.id);
 }
 

@@ -132,6 +132,11 @@ Supported `type`: `bar`, `line`, `area`, `pie`. Multiple series allowed for
 - `---` for a scene/section break in narrative pieces.
 - Paragraphs ≤ 4 sentences. Subheadings every 200–350 words.
 
+- In submitted HTML, only the classes this format produces are kept
+  (`ALLOWED_CLASSES` in `shared/article-html-policy.js`), and the only inline
+  style kept is `text-align` on table cells. An `id` gets the prefix
+  `user-content-`; `#links` to it inside the article follow.
+
 ## 10. Submission fields (API)
 
 Alongside the markdown `content`: `title` (≤ 90 chars, specific > clever),

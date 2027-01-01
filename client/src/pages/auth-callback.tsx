@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import "../lib/oauth-debug"; // Add debug utilities
 import { useAuth } from "@/hooks/use-auth";
 
 export default function AuthCallback() {
@@ -11,17 +10,11 @@ export default function AuthCallback() {
   useEffect(() => {
     const handleAuthCallback = async () => {
       try {
-        // Log the current URL and hash for debugging (only to console, not displayed to user)
-        console.log("Auth callback running at:", window.location.href);
-        console.log("URL hash:", window.location.hash);
-
+        // The address and the hash hold the sign-in tokens: never log them, or any
+        // object made from them (session, user, server reply).
         // Parse the URL hash manually if needed
         const hashParams = new URLSearchParams(
           window.location.hash.substring(1) // Remove the # character
-        );
-        console.log(
-          "Access token from hash:",
-          hashParams.get("access_token") ? "✓ Present" : "✗ Missing"
         );
 
         // Set page status
@@ -34,7 +27,7 @@ export default function AuthCallback() {
         } = await supabase.auth.getSession();
 
         if (error) {
-          console.error("Supabase auth session error:", error);
+          console.error("Supabase auth session error:", error.message);
           setError(error.message);
           return;
         }
@@ -71,8 +64,7 @@ export default function AuthCallback() {
                 return;
               }
 
-              const result = await response.json();
-              console.log("Session from hash result:", result);
+              await response.json();
 
               // Even if this fails, continue to home page
               window.location.href = `${window.location.origin}/`;
@@ -91,11 +83,9 @@ export default function AuthCallback() {
 
         // Get user details from session
         const { user } = session;
-        console.log("Supabase user:", user);
 
         // Build the callback URL using the current domain
         const callbackUrl = `${window.location.origin}/api/auth/supabase-callback`;
-        console.log("Sending callback to:", callbackUrl);
 
         // Call your backend to create or get user
         const response = await fetch(callbackUrl, {
@@ -119,8 +109,7 @@ export default function AuthCallback() {
         // If we couldn't reach the API, we've already redirected
         if (!response) return;
 
-        const result = await response.json();
-        console.log("Server response:", result);
+        await response.json();
 
         // Use the refreshUser function to update auth state
         await refreshUser();
