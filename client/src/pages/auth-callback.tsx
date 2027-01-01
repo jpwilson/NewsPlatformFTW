@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/use-auth";
+import { returnPath } from "@/lib/return-path";
 
 export default function AuthCallback() {
   const [status, setStatus] = useState("Loading...");
@@ -115,9 +116,8 @@ export default function AuthCallback() {
         await refreshUser();
         console.log("User data refreshed to update auth state");
 
-        // Redirect to home page ON THE SAME DOMAIN regardless of result
-        console.log("Authentication flow complete, redirecting to home page");
-        window.location.href = `${window.location.origin}/`;
+        // Back to the page they came from, on the same domain.
+        window.location.href = window.location.origin + returnPath();
       } catch (err) {
         console.error("Error in auth callback:", err);
         setError("An unexpected error occurred");

@@ -178,6 +178,51 @@ async function newArticle() {
   await context.close();
 }
 
+// Signing in, and the pages a visitor or the wrong writer can open.
+async function accountPages() {
+  const check = checkAs("accounts");
+  const { page, context, errors } = await newPage(viewports[0].vp);
+  const open = async (path) => {
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    await settle(page);
+  };
+  const heading = (name) => page.getByRole("heading", { name, exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+  // Inputs, buttons and links that run past the right edge of the phone's screen.
+  const cutOff = () => page.evaluate(() => [...document.querySelectorAll("main *, .container *")].filter((e) => e.matches("input, button, a") && e.offsetParent && e.getBoundingClientRect().right > innerWidth).map((e) => e.innerText || e.placeholder));
+
+  await page.route("https://api.exchangerate-api.com/**", (r) => r.fulfill({ json: { rates: { GBP: 0.75, CNY: 7 } }, headers: { "access-control-allow-origin": "*" } }));
+  await open("/");
+  check("a dollar in pounds, not a pound in dollars", await page.getByText("£0.75").first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await open("/users/demo");
+  check("a visitor can open a writer's profile", (await heading("demo")) && new URL(page.url()).pathname === "/users/demo", page.url());
+  await shot(page, "visitor-profile-phone");
+  await open("/channels/99999999");
+  check("a missing channel offers a way on", (await heading("This channel is not available")) && (await page.getByRole("link", { name: "See all channels" }).count()) === 1);
+  await shot(page, "channel-missing-phone");
+  await open("/channels");
+  check("the channel search fits a phone", (await cutOff()).length === 0, (await cutOff()).join(", "));
+  await shot(page, "channels-phone");
+  await open("/channels/2?from=test");
+  await open("/auth");
+  check("sign-in offers Google and no form that cannot work", (await page.getByRole("button", { name: "Continue with Google" }).count()) === 1 && (await page.locator("input[type=password]").count()) === 0);
+  await shot(page, "sign-in-phone");
+
+  await signIn(page);
+  await open("/channels/2?from=test");
+  await open("/auth");
+  await page.waitForURL((u) => u.pathname !== "/auth", { timeout: 10_000 }).catch(() => {});
+  check("signed in: back to the page they came from", page.url() === `${base}/channels/2?from=test`, page.url());
+  await open("/profile");
+  check("the profile fits a phone", (await heading("demo")) && (await cutOff()).length === 0, (await cutOff()).join(", "));
+  check("the About text can be edited without a mouse", await page.getByRole("button", { name: "Edit", exact: true }).evaluate((e) => getComputedStyle(e).opacity === "1").catch(() => false));
+  await shot(page, "profile-phone");
+  const story = (await fetch(`${base}/api/feed?limit=1`).then((r) => r.json())).items[0];
+  await open(`/articles/${story.id}/edit`);
+  check("someone else's story does not open in the editor", (await heading("Only the writer can edit this story")) && (await page.locator(".ProseMirror").count()) === 0);
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
+}
+
 // A page that a script opens is not a visit; one with a person in front of it is.
 async function countsPeople() {
   const check = checkAs("counting");
@@ -560,7 +605,7 @@ async function articleHtmlFlow() {
 }
 
 // Side by side, each in browser contexts of its own (one after the other took over 3 minutes).
-const flows = { "new article": newArticle, "signed in": signedInFlow, counting: countsPeople, "article html": articleHtmlFlow };
+const flows = { accounts: accountPages, "new article": newArticle, "signed in": signedInFlow, counting: countsPeople, "article html": articleHtmlFlow };
 for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
 await Promise.all(Object.entries(flows).filter(([name]) => name.includes(arg("only") || "")).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
 

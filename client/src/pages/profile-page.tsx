@@ -80,26 +80,6 @@ type SubscribedChannel = Channel & {
 type SortField = "name" | "subscriberCount" | "subscriptionDate";
 type SortDirection = "asc" | "desc";
 
-// Define the type for the debug endpoint response
-interface DebugChannelsResponse {
-  success: boolean;
-  message: string;
-  count: number;
-  channels: Channel[];
-}
-
-// Define a type for the debug subscriptions response
-interface DebugSubscriptionsResponse {
-  success: boolean;
-  message: string;
-  count: number;
-  subscriptions: Array<{
-    id: number;
-    channel: Channel | null;
-    channelId: number;
-  }>;
-}
-
 // Helper function to format date safely
 const formatDate = (dateString: string | Date | null | undefined): string => {
   if (!dateString) return "N/A";
@@ -145,7 +125,7 @@ export default function ProfilePage() {
     });
 
   // Fetch user's subscribed channels
-  const { data: subscribedChannels, isLoading: loadingSubscriptions } =
+  const { data: subscribedChannels, isLoading: loadingSubscriptions, isError: subscriptionsFailed } =
     useQuery<SubscribedChannel[]>({
       queryKey: [
         isOwnProfile
@@ -159,59 +139,10 @@ export default function ProfilePage() {
   const { data: myChannels, isLoading: loadingOwnedChannels } = useMyChannels();
   const ownedChannels = isOwnProfile ? myChannels : undefined;
 
-  // Add direct API query for user subscriptions (for debugging in Vercel)
-  const { data: debugSubscriptionsData, isLoading: loadingDebugSubscriptions } =
-    useQuery<DebugSubscriptionsResponse>({
-      queryKey: ["/api/debug/subscriptions", user?.id],
-      queryFn: async () => {
-        const response = await fetch(
-          `/api/debug/subscriptions?userId=${user?.id}`
-        );
-        if (!response.ok) {
-          throw new Error(
-            `Error fetching debug subscriptions: ${response.status}`
-          );
-        }
-        return response.json() as Promise<DebugSubscriptionsResponse>;
-      },
-      enabled: isOwnProfile && !!user ? true : false,
-    });
-
   // Combine owned channels from both sources
   const combinedOwnedChannels = useMemo(() => ownedChannels ?? [], [ownedChannels]);
 
-  // Combine subscriptions from both sources
-  const combinedSubscribedChannels = useMemo(() => {
-    if (subscribedChannels?.length) {
-      return subscribedChannels;
-    }
-
-    // Add a type check for debugSubscriptionsData
-    if (
-      debugSubscriptionsData &&
-      typeof debugSubscriptionsData === "object" &&
-      "subscriptions" in debugSubscriptionsData &&
-      Array.isArray(debugSubscriptionsData.subscriptions)
-    ) {
-      // Map the debug subscriptions to match the expected SubscribedChannel format
-      // Filter out any invalid subscriptions or those without channel data
-      return debugSubscriptionsData.subscriptions
-        .filter(
-          (sub: any) =>
-            sub &&
-            sub.channel !== null &&
-            typeof sub.channel === "object" &&
-            sub.channel.id
-        )
-        .map((sub: any) => ({
-          ...sub.channel,
-          subscriberCount: 0, // We don't have this info in the debug response
-          subscriptionDate: sub.subscriptionDate || new Date().toISOString(), // Use provided date or current date as fallback
-        })) as SubscribedChannel[];
-    }
-
-    return [];
-  }, [subscribedChannels, debugSubscriptionsData]);
+  const combinedSubscribedChannels = useMemo(() => subscribedChannels ?? [], [subscribedChannels]);
 
   // Initialize description state from user data when available
   useEffect(() => {
@@ -307,92 +238,20 @@ export default function ProfilePage() {
     });
   }, [combinedSubscribedChannels, searchQuery, sortField, sortDirection]);
 
-  // Add debug endpoint fallback for subscriptions
-  useEffect(() => {
-    const checkSubscriptionsAndChannels = async () => {
-      if (!user || !isOwnProfile) return;
+  const subscriptionCount = combinedSubscribedChannels.length;
 
-      if (!subscribedChannels && !loadingSubscriptions) {
-        console.log("Subscriptions failed to load, try debug API instead");
-
-        try {
-          // Use the more precise debug subscriptions endpoint instead of channels
-          const response = await fetch(
-            `/api/debug/subscriptions?userId=${user.id}`
-          );
-          const data = await response.json();
-          console.log("Debug subscriptions endpoint result:", data);
-
-          if (data.success && data.subscriptions?.length) {
-            toast({
-              title: "Subscriptions found!",
-              description: `Found ${data.subscriptions.length} subscription(s) via debug endpoint.`,
-              variant: "default",
-            });
-
-            // We don't need to manually update the state since the useQuery for
-            // debugSubscriptionsData will handle this data automatically
-          } else if (data.diagnostic) {
-            console.log(
-              "Diagnostic info from debug endpoint:",
-              data.diagnostic
-            );
-          }
-        } catch (error) {
-          console.error("Failed to fetch debug subscription data:", error);
-        }
-      }
-    };
-
-    checkSubscriptionsAndChannels();
-  }, [user, isOwnProfile, subscribedChannels, loadingSubscriptions, toast]);
-
-  // Debug subscription data
-  useEffect(() => {
-    if (isOwnProfile && user) {
-      console.log("User subscriptions data:", subscribedChannels);
-      console.log("Debug subscriptions data:", debugSubscriptionsData);
-      console.log("Combined subscriptions data:", combinedSubscribedChannels);
-    }
-  }, [
-    isOwnProfile,
-    user,
-    subscribedChannels,
-    debugSubscriptionsData,
-    combinedSubscribedChannels,
-  ]);
-
-  // Add fallback for empty or missing subscribed channels
-  const effectiveSubscriptionCount = useMemo(() => {
-    if (combinedSubscribedChannels?.length) {
-      return combinedSubscribedChannels.length;
-    }
-
-    // Fallback to raw data structures if available
-    if (Array.isArray(subscribedChannels)) {
-      return subscribedChannels.length;
-    }
-
-    if (debugSubscriptionsData?.subscriptions?.length) {
-      return debugSubscriptionsData.subscriptions.length;
-    }
-
-    return 0;
-  }, [combinedSubscribedChannels, subscribedChannels, debugSubscriptionsData]);
-
-  // Now the redirect - after all hooks are defined
-  if (!user && !loadingUser) {
+  // Only your own profile needs you to be signed in.
+  if (!user && !loadingUser && !routeUsername) {
     return <Redirect to="/auth" />;
   }
 
   // Check for loading state
   const isLoading =
-    !user || // opened directly: who is signed in is not known yet
+    (!user && !routeUsername) || // opened directly: who is signed in is not known yet
     loadingProfile ||
     (isOwnProfile &&
       (loadingSubscriptions ||
-        loadingOwnedChannels ||
-        loadingDebugSubscriptions));
+        loadingOwnedChannels));
 
   if (isLoading) {
     return (
@@ -505,15 +364,15 @@ export default function ProfilePage() {
                 </div>
               </div>
             ) : (
-              <div className="relative group">
-                <p className="text-base">
+              <div className="flex items-start justify-between gap-3">
+                <p className="min-w-0 text-base">
                   {displayUser.description || "No description provided"}
                 </p>
                 {isOwnProfile && (
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="absolute right-0 top-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="shrink-0"
                     onClick={() => setIsEditingDescription(true)}
                   >
                     <Pencil className="h-4 w-4 mr-2" />
@@ -525,24 +384,24 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           {/* Only show Subscriptions section on own profile */}
           {isOwnProfile && (
             <Card>
               <CardHeader>
                 <CardTitle>Channel Subscriptions</CardTitle>
                 <CardDescription>
-                  You are currently subscribed to {effectiveSubscriptionCount}{" "}
-                  channel
-                  {effectiveSubscriptionCount !== 1 ? "s" : ""}
+                  {subscriptionsFailed
+                    ? "The channels you follow"
+                    : `You are currently subscribed to ${subscriptionCount} channel${subscriptionCount !== 1 ? "s" : ""}`}
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {!effectiveSubscriptionCount ? (
+                {!subscriptionCount && !subscriptionsFailed ? (
                   <div className="text-center py-4 text-muted-foreground">
                     Not yet subscribed to any channels
                   </div>
-                ) : combinedSubscribedChannels?.length ? (
+                ) : subscriptionCount ? (
                   <>
                     <div className="space-y-4">
                       <div className="flex items-center gap-2">
@@ -558,7 +417,7 @@ export default function ProfilePage() {
                         <TableHeader>
                           <TableRow>
                             <TableHead
-                              className="w-[45%] cursor-pointer hover:bg-gray-50"
+                              className="w-[45%] cursor-pointer hover:bg-muted"
                               onClick={() => handleSort("name")}
                             >
                               <div className="flex items-center">
@@ -574,11 +433,11 @@ export default function ProfilePage() {
                                 )}
                               </div>
                             </TableHead>
-                            <TableHead className="w-[40%]">
+                            <TableHead className="hidden w-[40%] sm:table-cell">
                               Description
                             </TableHead>
                             <TableHead
-                              className="w-[8%] cursor-pointer hover:bg-gray-50 text-center"
+                              className="w-[8%] cursor-pointer hover:bg-muted text-center"
                               onClick={() => handleSort("subscriberCount")}
                             >
                               <TooltipProvider>
@@ -612,7 +471,7 @@ export default function ProfilePage() {
                               <TableCell className="font-medium">
                                 {channel.name}
                               </TableCell>
-                              <TableCell className="truncate max-w-[200px]">
+                              <TableCell className="hidden max-w-[200px] truncate sm:table-cell">
                                 {channel.description}
                               </TableCell>
                               <TableCell className="text-center">
@@ -647,8 +506,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="text-center py-4">
                     <p className="text-muted-foreground mb-4">
-                      You have {effectiveSubscriptionCount} subscriptions, but
-                      we couldn't load the details.
+                      We couldn't load your subscriptions.
                     </p>
                     <Button
                       onClick={() => {
@@ -672,7 +530,7 @@ export default function ProfilePage() {
           {/* Always show My Channels section for logged in users */}
           {isOwnProfile && (
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
+              <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>My Channels</CardTitle>
                   <CardDescription>
@@ -694,7 +552,7 @@ export default function ProfilePage() {
                     )}
                   </CardDescription>
                 </div>
-                <div className="flex space-x-2">
+                <div className="flex flex-wrap gap-2">
                   <Link href="/channels/new">
                     <Button
                       disabled={Boolean(
@@ -717,7 +575,7 @@ export default function ProfilePage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Channel Name</TableHead>
-                        <TableHead>Description</TableHead>
+                        <TableHead className="hidden sm:table-cell">Description</TableHead>
                         <TableHead className="w-[8%] text-center">
                           <TooltipProvider>
                             <Tooltip>
@@ -751,7 +609,7 @@ export default function ProfilePage() {
                               {channel.name}
                             </Link>
                           </TableCell>
-                          <TableCell className="truncate max-w-[200px]">
+                          <TableCell className="hidden max-w-[200px] truncate sm:table-cell">
                             {channel.description}
                           </TableCell>
                           <TableCell className="text-center">

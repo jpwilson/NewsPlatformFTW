@@ -265,11 +265,11 @@ export default function ChannelsPage() {
                   </DropdownMenu>
 
                   {/* Search input */}
-                  <div className="relative">
+                  <div className="relative min-w-0 flex-1 md:flex-none">
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       placeholder="Search channels..."
-                      className="w-64 pl-8"
+                      className="w-full pl-8 md:w-64"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                     />

@@ -333,7 +333,7 @@ const howItWorks: MarketingPage = {
         { t: "h3", text: "1. Create a free account" },
         {
           t: "p",
-          text: 'Sign up at <a href="/auth">newsplatform.org/auth</a> with an email and password or with Google. There is no subscription fee and no upfront cost.',
+          text: 'Sign up at <a href="/auth">newsplatform.org/auth</a> with your Google account. There is no subscription fee and no upfront cost.',
         },
         { t: "h3", text: "2. Create your channel" },
         {
