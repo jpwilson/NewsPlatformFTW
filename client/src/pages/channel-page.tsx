@@ -607,9 +607,13 @@ export default function ChannelPage() {
     return (
       <div className="min-h-screen bg-background">
         <NavigationBar />
-        <div className="container mx-auto p-4 lg:p-8">
-          <div className="text-center">Channel not found</div>
-        </div>
+        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
+          <h1 className="font-display text-3xl font-extrabold">This channel is not available</h1>
+          <p className="mt-3 text-muted-foreground">It may have been moved or deleted.</p>
+          <Button asChild className="mt-6">
+            <Link href="/channels">See all channels</Link>
+          </Button>
+        </main>
       </div>
     );
   }

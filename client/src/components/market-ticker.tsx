@@ -66,7 +66,7 @@ export function MarketTicker() {
           items.push({
             symbol: "USD/GBP",
             label: "USD to GBP",
-            price: 1 / forexData.rates.GBP,
+            price: forexData.rates.GBP,
             change: 0, // Free API doesn't include change
             changePercent: 0,
             currency: "£",

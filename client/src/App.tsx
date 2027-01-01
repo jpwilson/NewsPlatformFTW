@@ -1,3 +1,4 @@
+import { rememberPage } from "@/lib/return-path";
 import { Switch, Route, Redirect, useLocation } from "wouter";
 import { apiRequest, queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -134,6 +135,8 @@ function PageViewTracker() {
   const [location] = useLocation();
   const { trackEvent, identify, posthog } = usePostHog();
   const { user } = useAuth();
+
+  useEffect(() => rememberPage(location), [location]);
 
   // Track pageviews on route changes
   useEffect(() => {

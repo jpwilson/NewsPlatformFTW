@@ -3,7 +3,8 @@ import { ArticleEditor } from "@/components/article-editor";
 import { useQuery } from "@tanstack/react-query";
 import { Article, Channel } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
-import { Redirect, useParams } from "wouter";
+import { Link, Redirect, useParams } from "wouter";
+import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { ArticleWithSnakeCase } from "@/types/article";
 import { useEffect, useState } from "react";
@@ -92,6 +93,21 @@ export default function EditArticle() {
             <p className="text-muted-foreground">Loading article...</p>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // The server refuses anyone else's changes, so say it before they write any.
+  if (articleData && (articleData.userId ?? articleData.user_id) !== user.id) {
+    return (
+      <div className="min-h-screen bg-background">
+        <NavigationBar />
+        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
+          <h1 className="font-display text-3xl font-extrabold">Only the writer can edit this story</h1>
+          <Button asChild className="mt-6">
+            <Link href={`/articles/${id}`}>Read the story</Link>
+          </Button>
+        </main>
       </div>
     );
   }
