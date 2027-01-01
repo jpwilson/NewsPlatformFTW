@@ -178,6 +178,60 @@ async function newArticle() {
   await context.close();
 }
 
+// Writing that was not saved is there on return, and goes once it is saved or thrown away.
+async function unsavedWriting() {
+  const check = checkAs("unsaved writing");
+  const { page, context, errors } = await newPage(viewports[1].vp);
+  await signIn(page);
+  const title = page.getByPlaceholder("Article title");
+  const text = page.locator(".ProseMirror").first();
+  const notice = page.getByText("We kept what you were writing.");
+  const open = async (path = "/articles/new") => {
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    await text.waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(700);
+  };
+  const write = async (words) => {
+    await title.fill("Half a story");
+    await text.click();
+    await page.keyboard.type(words);
+  };
+  const kept = async (words) => (await title.inputValue()) === "Half a story" && (await text.innerText()).includes(words) && (await notice.count()) === 1;
+
+  await open();
+  check("a fresh editor says nothing", (await notice.count()) === 0);
+  await write("Words nobody saved.");
+  await page.goto(base + "/about", { waitUntil: "domcontentloaded" }); // at once, within the delay
+  await open();
+  check("kept after leaving for another page", await kept("Words nobody saved."));
+  await shot(page, "unsaved-writing");
+  await page.getByRole("button", { name: "Start again" }).click();
+  check("start again empties the editor", (await title.inputValue()) === "" && (await text.innerText()).trim() === "");
+  await open();
+  check("and it stays empty", (await title.inputValue()) === "" && (await notice.count()) === 0);
+
+  await write("Words to publish.");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await page.waitForURL(/\/articles\/\d+/, { timeout: 15_000 }).catch(() => {});
+  const mine = new URL(page.url()).pathname;
+  await open();
+  check("gone once published", (await title.inputValue()) === "" && (await notice.count()) === 0, mine);
+
+  await open(`${mine.split("/").slice(0, 3).join("/")}/edit`);
+  check("opening a story to edit keeps nothing by itself", (await notice.count()) === 0);
+  await text.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" An added line.");
+  await page.waitForTimeout(700);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await text.waitFor({ timeout: 20_000 });
+  check("an unsaved edit is kept too", (await text.innerText()).includes("An added line.") && (await notice.count()) === 1);
+  await page.getByRole("button", { name: "Undo these changes" }).click();
+  check("and can be undone", !(await text.innerText()).includes("An added line.") && (await text.innerText()).includes("Words to publish."));
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
+}
+
 // Signing in, and the pages a visitor or the wrong writer can open.
 async function accountPages() {
   const check = checkAs("accounts");
@@ -212,11 +266,16 @@ async function accountPages() {
   await open("/auth");
   await page.waitForURL((u) => u.pathname !== "/auth", { timeout: 10_000 }).catch(() => {});
   check("signed in: back to the page they came from", page.url() === `${base}/channels/2?from=test`, page.url());
+  const user = page.waitForResponse((r) => r.url().endsWith("/api/user") && r.ok(), { timeout: 20_000 });
   await open("/profile");
+  const me = await (await user).json();
   check("the profile fits a phone", (await heading("demo")) && (await cutOff()).length === 0, (await cutOff()).join(", "));
   check("the About text can be edited without a mouse", await page.getByRole("button", { name: "Edit", exact: true }).evaluate((e) => getComputedStyle(e).opacity === "1").catch(() => false));
   await shot(page, "profile-phone");
-  const story = (await fetch(`${base}/api/feed?limit=1`).then((r) => r.json())).items[0];
+  // Not the newest one: another check publishes a story as this same reader.
+  const { items } = await fetch(`${base}/api/feed?limit=10`).then((r) => r.json());
+  const writers = await Promise.all(items.map((i) => fetch(`${base}/api/articles/${i.id}`).then((r) => r.json()).then((a) => a.user_id)));
+  const story = items[writers.findIndex((id) => id !== me.id)];
   await open(`/articles/${story.id}/edit`);
   check("someone else's story does not open in the editor", (await heading("Only the writer can edit this story")) && (await page.locator(".ProseMirror").count()) === 0);
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
@@ -605,7 +664,7 @@ async function articleHtmlFlow() {
 }
 
 // Side by side, each in browser contexts of its own (one after the other took over 3 minutes).
-const flows = { accounts: accountPages, "new article": newArticle, "signed in": signedInFlow, counting: countsPeople, "article html": articleHtmlFlow };
+const flows = { accounts: accountPages, "unsaved writing": unsavedWriting, "new article": newArticle, "signed in": signedInFlow, counting: countsPeople, "article html": articleHtmlFlow };
 for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
 await Promise.all(Object.entries(flows).filter(([name]) => name.includes(arg("only") || "")).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
 
