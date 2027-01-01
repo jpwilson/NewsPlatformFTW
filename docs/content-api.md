@@ -5,6 +5,10 @@ Base URL `https://www.newsplatform.org`. Every call sends `X-API-Key: nk_...`
 only articles created by its own user; any other article answers **404**, with
 the same body as an article that does not exist.
 
+From 1 February 2027 (`LIMITS_START` in `shared/plans.js`) these calls need the
+Pro or Agency plan, or a trial of one. On Free they answer **403**
+`plan_api_required`; keys are kept and work again on a plan with the API.
+
 | Call | What it does |
 |---|---|
 | `POST /api/v1/content/articles` | Create (unchanged, plus `coverImage`, `gallery`, `excerpt`) |
@@ -279,6 +283,7 @@ fields where noted.
 | 400 | `validation_failed` | A field is invalid, `No updatable fields provided`, `Use either images or coverImage/gallery, not both`, `Maximum 5 images allowed (cover included)` |
 | 401 | `unauthorized` | No key, bad key, revoked or expired key |
 | 403 | `channel_forbidden` | The channel is not yours |
+| 403 | `plan_api_required` | From 1 February 2027: your plan does not include the API. Show `error` as is |
 | 404 | `not_found` | No such article, or not yours (same body) |
 | 404 | `channel_not_found` | No such channel |
 | 409 | `duplicate_title` | Same title in the same channel within 24 h (create only; also `message`, `existingArticleId`) |

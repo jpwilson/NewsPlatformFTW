@@ -54,7 +54,7 @@ esbuild api/index.ts       → dist/index.js   (unchanged)
    `dist/public/<path>/index.html` with per-page `<title>`, meta description,
    absolute canonical, OG/Twitter tags, JSON-LD, and the page's full text
    inside `<div id="root">`.
-4. Renders the app pages `/advertise`, `/terms`, `/privacy` and `/api-docs`
+4. Renders the app pages `/advertise`, `/pricing`, `/terms`, `/privacy` and `/api-docs`
    the same way, from their own React components
    (`scripts/lib/render-app-page.mjs`), so their text has one source. Their
    titles and descriptions are in `client/src/content/app-pages.ts`. The API
@@ -97,7 +97,7 @@ fails the build if `vercel.json` drifts from that list. `trailingSlash` is
 |---|---|
 | `/` from a bot UA | `api/prerender-article.js` via rewrite: `home.html` plus the latest stories |
 | `/` for people | `home.html` via rewrite |
-| `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/terms`, `/privacy`, `/api-docs`, … | static prerendered HTML (filesystem) |
+| `/about`, `/faq`, `/compare/*`, `/alternatives`, `/advertise`, `/pricing`, `/terms`, `/privacy`, `/api-docs`, … | static prerendered HTML (filesystem) |
 | `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `/<indexnow-key>.txt`, `/site.css` | static files (`client/public`, or written by `scripts/prerender.ts`) |
 | `/sitemap.xml`, `/news-sitemap.xml`, `/rss.xml`, `/channels/<id>/rss.xml`, `/latest`, `/api/*` | `api/index.ts` via rewrite |
 | `/articles/<id>/<slug>`, `/channels`, `/channels/<id>`, `/topics` and `/topics/<slug>` from a bot UA | `api/prerender-article.js` via rewrite (`?path=`) |
@@ -262,9 +262,9 @@ absolute self-referencing canonical on `https://www.newsplatform.org`,
 OG + `summary_large_image` Twitter tags, `<html lang="en">`, and a JSON-LD
 graph. The homepage emits `Organization` + `WebSite` + `WebApplication`;
 subpages emit `WebPage` + `BreadcrumbList`; pages with visible FAQs also emit
-`FAQPage`. The `WebApplication` `offers` block says `price: "0"` because
-publishing and reading really are free — that is the only price claim
-anywhere in the structured data. There is deliberately **no
+`FAQPage`. The `WebApplication` `offers` block lists the plans
+of `/pricing` with their monthly prices, read from `shared/plans.js` — the
+only price claim anywhere in the structured data. There is deliberately **no
 `aggregateRating`**: no real review corpus exists.
 
 Internal linking: a nav strip in the prerendered header and `SiteFooter` on

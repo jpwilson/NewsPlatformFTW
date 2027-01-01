@@ -1,6 +1,7 @@
 import { NavigationBar } from "@/components/navigation-bar";
 import { useState } from "react";
 import { SITE_URL } from "@/content/site";
+import { API_PLANS, LIMITS_DATE } from "@/content/plan-text";
 import { Button } from "@/components/ui/button";
 import { Copy, Check, ChevronDown, ChevronRight, Key, BookOpen, Zap, Code2, Shield } from "lucide-react";
 
@@ -102,6 +103,11 @@ export default function ApiDocsPage() {
           </div>
           <p className="text-lg text-muted-foreground">
             Programmatically create and manage articles on NewsPlatform. Build integrations, automate publishing, or connect AI tools to generate content at scale.
+          </p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            {API_PLANS}. Your keys are kept if you are on Free, and work again when you move to a plan that includes the API.{" "}
+            <a href="/pricing" className="font-medium text-primary underline-offset-4 hover:underline">See pricing</a>. The
+            read-only feed of recent articles needs no key and stays open to everyone.
           </p>
         </div>
 
@@ -529,6 +535,7 @@ export default function ApiDocsPage() {
                 <tr><td className="p-3 font-mono">400</td><td className="p-3 text-muted-foreground"><code>validation_failed</code> — missing or invalid fields</td></tr>
                 <tr><td className="p-3 font-mono">401</td><td className="p-3 text-muted-foreground"><code>unauthorized</code> — invalid or missing API key / token</td></tr>
                 <tr><td className="p-3 font-mono">403</td><td className="p-3 text-muted-foreground"><code>channel_forbidden</code> — you don't own this channel</td></tr>
+                <tr><td className="p-3 font-mono">403</td><td className="p-3 text-muted-foreground"><code>plan_api_required</code> — your plan does not include the API (from {LIMITS_DATE})</td></tr>
                 <tr><td className="p-3 font-mono">404</td><td className="p-3 text-muted-foreground"><code>not_found</code> (article missing or not yours) or <code>channel_not_found</code></td></tr>
                 <tr><td className="p-3 font-mono">409</td><td className="p-3 text-muted-foreground"><code>duplicate_title</code> — same title + channel within 24h</td></tr>
                 <tr><td className="p-3 font-mono">422</td><td className="p-3 text-muted-foreground"><code>image_failed</code> — an image could not be downloaded (PATCH; nothing changed)</td></tr>

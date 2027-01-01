@@ -30,6 +30,7 @@
     "test:analytics": "node scripts/test-analytics.mjs",
     "test:feed": "node scripts/test-feed.mjs",
     "test:search": "node scripts/test-search.mjs",
+    "test:plans": "node scripts/test-plans.mjs",
     "test:ui": "node scripts/ui-smoke.mjs",
     "test:client": "tsx client/tests/client-lib.test.ts",
     "check:live": "node scripts/check-live.mjs",

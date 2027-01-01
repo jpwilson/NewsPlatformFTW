@@ -503,7 +503,126 @@ async function signedInFlow() {
   await context.close();
 }
 
-// 13. An article's HTML in the page: only the format's classes, its own ids, enhanced photos.
+// 13. Plans, trials and limits, signed in. The plan endpoints are answered here, so every
+// state can be shown whatever the server and today's date say.
+const FREE = { channels: 1, articles: 10, api: false };
+const planState = (over = {}) => ({
+  plan: "free", source: "none", endsAt: null, limits: FREE, usage: { channels: 1, articles: 4 },
+  activeChannelId: null, activeChannelChosen: false, trialUsed: false, exempt: false,
+  limitsStartAt: "2027-02-01T06:00:00Z", limitsActive: true, ...over,
+});
+const FULL = { usage: { channels: 1, articles: 10 } };
+const TRIAL = { plan: "pro", source: "trial", trialUsed: true, limits: { channels: 5, articles: null, api: true }, endsAt: "2027-02-15T06:00:00Z" };
+
+async function plansFlow({ tag, vp }) {
+  const check = checkAs(`${tag}, plans`);
+  const { page, context, errors } = await newPage(vp, { warm: false });
+  let state = planState();
+  await page.route("**/api/user/plan", (r) => (state ? r.fulfill({ json: state }) : r.fulfill({ status: 500, json: { error: "down" } })));
+  const notice = page.locator("[data-plan-notice]");
+  /** Opens a page on a given day with a given plan, and answers with the notice's words ("" for none). */
+  const open = async (path, day, next) => {
+    state = next;
+    await page.clock.setFixedTime(new Date(`${day}T18:00:00Z`));
+    const answered = page.waitForResponse((r) => r.url().endsWith("/api/user/plan"), { timeout: 20_000 });
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    await answered;
+    await settle(page);
+    return (await notice.count()) ? (await notice.innerText()).replace(/\s+/g, " ") : "";
+  };
+  await page.clock.setFixedTime(new Date("2027-01-01T18:00:00Z"));
+  await signIn(page);
+
+  // The notice: which message on which day.
+  const soon = planState({ limitsActive: false });
+  check("no word of the limits before 2 January", (await open("/", "2027-01-01", soon)) === "");
+  check("then: when they start", /From 1 February 2027/.test(await open("/", "2027-01-02", soon)));
+  check("a trial says when it ends", /ends in 10 days, on 15 February 2027/.test(await open("/", "2027-02-05", planState(TRIAL))));
+  await page.getByRole("button", { name: "Dismiss this message" }).click();
+  check("a dismissed message stays away", (await open("/", "2027-02-05", planState(TRIAL))) === "");
+  check("the last days have a message of their own", /ends in 2 days/.test(await open("/", "2027-02-13", planState(TRIAL))));
+  await shot(page, `plan-trial-last-days-${tag}`);
+  check("after the trial: back on Free", /back on Free/.test(await open("/", "2027-02-20", planState({ trialUsed: true }))));
+  check("nothing for an account that is never limited", (await open("/", "2027-02-05", planState({ exempt: true }))) === "");
+  check("nothing when the plan cannot be read", (await open("/channels/new", "2027-02-05", null)) === "" && (await page.getByRole("button", { name: "Create Channel", exact: true }).isEnabled()));
+
+  // A trial chosen on the pricing page starts with a click, never by itself.
+  const started = [];
+  await page.route("**/api/user/trial", (r) => {
+    started.push(r.request().postDataJSON());
+    state = planState(TRIAL);
+    return r.fulfill({ status: 201, json: { state } });
+  });
+  const savedChoice = () => page.evaluate(() => localStorage.getItem("np_trial_choice"));
+  await page.evaluate(() => localStorage.setItem("np_trial_choice", JSON.stringify({ plan: "pro", weeks: 2 })));
+  const offer = await open("/", "2027-02-01", planState({ usage: { channels: 0, articles: 0 } }));
+  check("a saved trial choice is offered, not started", /You chose a 2-week Pro trial/.test(offer) && started.length === 0, offer);
+  await notice.getByRole("button", { name: "Start my 2-week Pro trial" }).click();
+  await page.waitForTimeout(500);
+  check("one click starts it and forgets the choice", JSON.stringify(started) === '[{"plan":"pro","weeks":2}]' && (await savedChoice()) === null, JSON.stringify(started));
+  await page.evaluate(() => localStorage.setItem("np_trial_choice", JSON.stringify({ plan: "pro", weeks: 2 })));
+  await open("/profile", "2027-02-05", planState({ trialUsed: true }));
+  check("a choice that is no longer possible is forgotten", (await savedChoice()) === null);
+  await page.getByRole("heading", { name: "Your plan: Free" }).waitFor();
+  await shot(page, `plan-profile-${tag}`);
+
+  // Publishing over the limit: said early, and nothing written is lost.
+  const posts = [];
+  await page.route(/\/api\/articles$/, (r) => {
+    posts.push(r.request().postDataJSON());
+    return posts.length === 1
+      ? r.fulfill({ status: 403, json: { error: "The sentence from the server.", code: "plan_article_limit" } })
+      : r.fulfill({ status: 201, json: { id: 1 } });
+  });
+  await open("/articles/new", "2027-02-05", planState(FULL));
+  check("the editor says early that publishing would be refused", (await page.getByText("You have 10 articles published. Your plan allows 10 at one time.").count()) === 1);
+  await page.getByPlaceholder("Article title").fill("Kept story");
+  await page.locator(".ProseMirror").first().click();
+  await page.keyboard.type("Every word of it.");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor();
+  check("a refusal shows the server's sentence", (await dialog.innerText()).includes("The sentence from the server."));
+  await page.waitForTimeout(500);
+  await shot(page, `plan-refused-${tag}`);
+  await dialog.getByRole("button", { name: "Save as draft" }).click();
+  await page.waitForTimeout(2500); // the editor opens what it saved, after 1.5 s
+  check(
+    "and saves the same story as a draft",
+    posts.length === 2 && posts[1].published === false && posts[1].status === "draft" && posts[1].title === posts[0].title && posts[1].content === posts[0].content && posts[1].content.includes("Every word of it."),
+    JSON.stringify(posts.map((p) => [p.published, p.status, p.content]))
+  );
+
+  // The owner's own story: unpublishing asks first when it could not be published again.
+  // (The offline reader has no story, so one is made theirs on the way in.)
+  const story = (await fetch(`${base}/api/feed?limit=1`).then((r) => r.json())).items[0];
+  const me = page.waitForResponse((r) => r.url().endsWith("/api/user") && r.ok(), { timeout: 20_000 });
+  await open("/", "2027-02-05", planState());
+  const { id: userId } = await (await me).json();
+  await page.route(`**/api/articles/${story.id}`, async (r) => {
+    const response = await r.fetch();
+    return r.fulfill({ response, json: { ...(await response.json()), user_id: userId } });
+  });
+  let toggled = 0;
+  await page.route("**/toggle-status", (r) => (toggled++, r.fulfill({ status: 403, json: { error: "The sentence from the server.", code: "plan_article_limit" } })));
+  await open(`/articles/${story.id}`, "2027-02-05", planState({ usage: { channels: 1, articles: 14 } }));
+  await page.getByRole("button", { name: "Move to Drafts" }).click();
+  await dialog.waitFor();
+  check("unpublishing asks first when there is no way back", toggled === 0 && /10 articles published at one time/.test(await dialog.innerText()));
+  await page.waitForTimeout(500);
+  await shot(page, `plan-unpublish-${tag}`);
+  await dialog.getByRole("button", { name: "Move to Drafts" }).click();
+  const sentence = page.getByText("The sentence from the server.", { exact: true });
+  await sentence.waitFor({ timeout: 5000 }).catch(() => {});
+  check("the owner's toolbar shows the server's sentence", toggled === 1 && (await sentence.count()) === 1);
+  await page.waitForTimeout(500);
+  await shot(page, `plan-toolbar-refused-${tag}`);
+
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
+}
+
+// 14. An article's HTML in the page: only the format's classes, its own ids, enhanced photos.
 async function articleHtmlFlow() {
   const { page, context, errors } = await newPage({ width: 1100, height: 800 }, { warm: false });
   const photo = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a9/Example.jpg/960px-Example.jpg";
@@ -547,7 +666,7 @@ async function articleHtmlFlow() {
 
 // Side by side, each in browser contexts of its own (one after the other took over 3 minutes).
 const flows = { "new article": newArticle, "signed in": signedInFlow, counting: countsPeople, "article html": articleHtmlFlow };
-for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
+for (const v of viewports) for (const run of [homeFlow, browseFlow, searchFlow, listenFlow, darkFlow, plansFlow]) flows[`${v.tag} ${run.name}`] = () => run(v);
 await Promise.all(Object.entries(flows).filter(([name]) => name.includes(arg("only") || "")).map(([name, run]) => run().catch((err) => check(`${name}: ran to the end`, false, String(err.message).split("\n")[0]))));
 
 // On its own: it renames the reader the flows above are signed in as.

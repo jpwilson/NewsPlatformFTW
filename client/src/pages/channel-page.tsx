@@ -72,6 +72,7 @@ import { usePostHog } from "@/lib/posthog";
 import { usePageView } from "@/lib/track";
 import { uploadUserImage } from "@/lib/storage-upload";
 import { useMyChannels, invalidateMyChannels } from "@/hooks/use-my-channels";
+import { isInactiveChannel, usePlan, useSetActiveChannel } from "@/hooks/use-plan";
 
 type SortField =
   | "title"
@@ -146,6 +147,9 @@ export default function ChannelPage() {
 
   // Fetch all channels owned by the current user
   const { data: userChannels, isLoading: loadingUserChannels } = useMyChannels();
+
+  const { data: plan } = usePlan();
+  const setActiveChannel = useSetActiveChannel();
 
   // Fetch user's subscriptions to determine if subscribed to this channel
   const { data: subscriptions, isLoading: loadingSubscriptions } = useQuery<
@@ -916,6 +920,32 @@ export default function ChannelPage() {
 
               {isOwner ? (
                 <>
+                  {/* Only the owner sees this: readers get the channel as it always was. */}
+                  {isInactiveChannel(plan, channelId) && (
+                    <section
+                      aria-label="New articles on this channel"
+                      className="mb-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                    >
+                      <p className="font-semibold">You can't publish new articles on this channel right now.</p>
+                      <p className="mt-1">
+                        On your plan, new articles go to one channel:{" "}
+                        {userChannels?.find((c) => c.id === plan?.activeChannelId)?.name ?? "another of yours"}. Everything
+                        here stays online, and you can still edit it and write drafts. Only you see this message.
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <Button
+                          size="sm"
+                          onClick={() => setActiveChannel.mutate({ channelId, name: channel.name })}
+                          disabled={setActiveChannel.isPending}
+                        >
+                          Use this channel for new articles
+                        </Button>
+                        <Link href="/pricing" className="font-medium underline underline-offset-4 hover:no-underline">
+                          See plans and prices
+                        </Link>
+                      </div>
+                    </section>
+                  )}
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="text-xl font-semibold">Articles</h2>
                     <div className="flex items-center gap-2">

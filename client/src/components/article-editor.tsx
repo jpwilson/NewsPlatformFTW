@@ -30,6 +30,25 @@ import {
 } from "@/components/ui/select";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import {
+  articlesToUnpublish,
+  count,
+  invalidatePlan,
+  isPlanRefusal,
+  publishBlock,
+  usePlan,
+  useSetActiveChannel,
+} from "@/hooks/use-plan";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { Loader2, ChevronRight, Search } from "lucide-react";
@@ -847,6 +866,84 @@ export function HierarchicalLocationSelect({
   );
 }
 
+const planBoxClass =
+  "rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100";
+
+/** Opens beside the editor, so what is being written stays open. */
+const PlansLink = () => (
+  <a
+    href="/pricing"
+    target="_blank"
+    rel="noopener"
+    className="font-medium underline underline-offset-4 hover:no-underline"
+  >
+    See plans and prices (new tab)
+  </a>
+);
+
+/** Says before anything is written that publishing would be refused, and what to do instead. */
+function PublishBlockNotice({
+  channelId,
+  channels,
+  isDraft,
+  onSaveAsDraft,
+  onUseChannel,
+}: {
+  channelId: number | undefined;
+  channels: Channel[];
+  isDraft: boolean;
+  onSaveAsDraft: () => void;
+  onUseChannel: (id: number) => void;
+}) {
+  const { data: plan } = usePlan();
+  const setActive = useSetActiveChannel();
+  const block = publishBlock(plan, channelId);
+  if (!plan || !block) return null;
+
+  const here = channels.find((c) => c.id === channelId);
+  const active = channels.find((c) => c.id === plan.activeChannelId);
+  return (
+    <section aria-label="Publishing on your plan" className={planBoxClass}>
+      <p className="font-semibold">
+        {block === "plan_article_limit"
+          ? `You have ${plan.usage.articles} articles published. Your plan allows ${plan.limits.articles} at one time.`
+          : `On your plan, new articles go to one channel${active ? `: ${active.name}` : ""}.`}
+      </p>
+      <p className="mt-1">
+        {isDraft
+          ? "This story will be saved as a draft. You can publish it later."
+          : block === "plan_article_limit"
+          ? `You can write this story and save it as a draft. To publish it, first move ${count(articlesToUnpublish(plan), "article")} to drafts, or use a bigger plan.`
+          : `This story is set to ${here?.name ?? "another channel"}. You can save it there as a draft, or change where it goes.`}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {block === "plan_inactive_channel" && active && (
+          <Button type="button" size="sm" onClick={() => onUseChannel(active.id)}>
+            Post on {active.name}
+          </Button>
+        )}
+        {block === "plan_inactive_channel" && here && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={setActive.isPending}
+            onClick={() => setActive.mutate({ channelId: here.id, name: here.name })}
+          >
+            Use {here.name} for new articles
+          </Button>
+        )}
+        {!isDraft && (
+          <Button type="button" size="sm" variant="outline" onClick={onSaveAsDraft}>
+            Make this a draft
+          </Button>
+        )}
+        <PlansLink />
+      </div>
+    </section>
+  );
+}
+
 // Modified form type to include new location fields
 export interface ArticleFormData extends InsertArticle {
   location_name?: string;
@@ -879,6 +976,12 @@ export function ArticleEditor({
   const [selectedCategories, setSelectedCategories] = useState<
     { id: number; path: string }[]
   >([]);
+  // The server's sentence when it refused to publish because of a plan limit.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // Photos already sent, so saving again after a refusal does not upload them twice.
+  const uploaded = useRef(new Map<File, string>());
+  // A story that is online now is not a new article: the limits do not apply to editing it.
+  const isOnline = !!existingArticle && existingArticle.published !== false;
 
   // Fetch categories from API
   const { data: categories, isLoading: isLoadingCategories } = useQuery<
@@ -1095,7 +1198,10 @@ export function ArticleEditor({
         images.map(async (img) => {
           try {
             if (img.file) {
-              const imageUrl = await handleImageUpload(img.file);
+              const imageUrl =
+                uploaded.current.get(img.file) ??
+                (await handleImageUpload(img.file));
+              uploaded.current.set(img.file, imageUrl);
               return {
                 imageUrl,
                 caption: img.caption || "", // Ensure caption is never undefined
@@ -1204,7 +1310,7 @@ export function ArticleEditor({
 
       toast({
         title: "Success",
-        description: isDraft
+        description: data.published === false
           ? "Article saved as draft"
           : existingArticle
           ? "Article updated successfully"
@@ -1217,6 +1323,7 @@ export function ArticleEditor({
       }, 1500);
     } catch (error) {
       console.error("Error submitting article:", error);
+      if (isPlanRefusal(error)) return; // the dialog says why, and offers a draft
       toast({
         title: "Error",
         description:
@@ -1226,6 +1333,19 @@ export function ArticleEditor({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const showRefusal = (error: Error) => {
+    setRefusal(error.message);
+    invalidatePlan(); // what the page knew was out of date
+  };
+
+  // Sends the same story again as a draft. The switch follows, for the next save.
+  const saveAsDraft = () => {
+    setIsDraft(true);
+    form.setValue("status", "draft");
+    form.setValue("published", false);
+    form.handleSubmit(onSubmit)();
   };
 
   const createArticleMutation = useMutation({
@@ -1239,13 +1359,13 @@ export function ArticleEditor({
       }
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, sent) => {
       // Invalidate the articles query to refresh the list
       invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
 
       toast({
         title: "Success",
-        description: isDraft
+        description: sent.published === false
           ? "Article saved as draft"
           : "Article published successfully",
       });
@@ -1257,6 +1377,7 @@ export function ArticleEditor({
     },
     onError: (error: Error) => {
       console.error("Mutation error:", error);
+      if (isPlanRefusal(error)) return showRefusal(error);
       toast({
         title: "Error",
         description: error.message || "Failed to create article",
@@ -1281,7 +1402,7 @@ export function ArticleEditor({
       }
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, sent) => {
       // Invalidate the articles query to refresh the list
       invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       queryClient.invalidateQueries({
@@ -1290,7 +1411,7 @@ export function ArticleEditor({
 
       toast({
         title: "Success",
-        description: isDraft
+        description: sent.published === false
           ? "Article saved as draft"
           : "Article updated successfully",
       });
@@ -1302,6 +1423,7 @@ export function ArticleEditor({
     },
     onError: (error: Error) => {
       console.error("Mutation error:", error);
+      if (isPlanRefusal(error)) return showRefusal(error);
       toast({
         title: "Error",
         description: error.message || "Failed to update article",
@@ -1357,7 +1479,40 @@ export function ArticleEditor({
 
   return (
     <Form {...form}>
+      <AlertDialog open={refusal !== null} onOpenChange={(open) => !open && setRefusal(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {isOnline ? "Your changes were not saved" : "Not published yet"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{refusal}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <p className="text-center text-sm sm:text-left">
+            {isOnline
+              ? "The story is still online as it was, and what you wrote is still here."
+              : "What you wrote is still here. Save it as a draft to keep it, and publish it later."}{" "}
+            <PlansLink />
+          </p>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Back to the editor</AlertDialogCancel>
+            {/* Never for a story that is online: a draft would take it down. */}
+            {!isOnline && (
+              <AlertDialogAction onClick={saveAsDraft}>Save as draft</AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        {!isOnline && (
+          <PublishBlockNotice
+            channelId={form.watch("channelId")}
+            channels={channels}
+            isDraft={isDraft}
+            onSaveAsDraft={() => setIsDraft(true)}
+            onUseChannel={(id) => form.setValue("channelId", id)}
+          />
+        )}
+
         <FormField
           control={form.control}
           name="title"

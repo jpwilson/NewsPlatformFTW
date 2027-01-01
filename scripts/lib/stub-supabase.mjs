@@ -506,8 +506,11 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
         return send(res, 409, { code: "23505", message: `duplicate key value violates unique constraint "${name}_${repeated.join("_")}_key"`, details: null, hint: null });
       }
       const upsert = prefer.includes("resolution=merge-duplicates");
-      const inserted = items.map((item) => {
-        const existing = upsert && item.id !== undefined ? rows.find((r) => r.id === item.id) : undefined;
+      const ignore = prefer.includes("resolution=ignore-duplicates");
+      const key = params.get("on_conflict") || "id";
+      const inserted = items.flatMap((item) => {
+        const existing = (upsert || ignore) && item[key] !== undefined ? rows.find((r) => r[key] === item[key]) : undefined;
+        if (existing && ignore) return [];
         if (existing) {
           Object.assign(existing, item);
           trigger(name, existing, false);
