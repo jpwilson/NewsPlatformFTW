@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from "@/hooks/use-unsaved-writing";
 import { invalidateFeed } from "@/lib/feed";
 import { useForm } from "react-hook-form";
 import {
@@ -941,10 +942,15 @@ export function ArticleEditor({
     queryKey: ["/api/locations"],
   });
 
+  const original = { title: existingArticle?.title || "", content: existingArticle?.content || "" };
+  const unsaved = useUnsavedWriting(user?.id, existingArticle?.id, original);
+  const [showRestored, setShowRestored] = useState(!!unsaved.restored);
+  const [editorKey, setEditorKey] = useState(0);
+  const touched = useRef(false);
+
   const form = useForm<ArticleFormData>({
     defaultValues: {
-      title: existingArticle?.title || "",
-      content: existingArticle?.content || "",
+      ...(unsaved.restored ?? original),
       channelId:
         existingArticle?.channelId ||
         existingArticle?.channel_id ||
@@ -982,6 +988,24 @@ export function ArticleEditor({
       })
     ),
   });
+
+  // Keep what a person writes. The editor also tidies a story as it opens: not a change.
+  const { keep } = unsaved;
+  useEffect(() => {
+    const watching = form.watch(({ title = "", content = "" }, { name }) => {
+      if (touched.current && (name === "title" || name === "content")) keep({ title, content });
+    });
+    return () => watching.unsubscribe();
+  }, [form, keep]);
+
+  const startAgain = () => {
+    unsaved.forget();
+    form.setValue("title", original.title);
+    form.setValue("content", original.content);
+    unsaved.forget(); // setting the values counted as a change
+    setEditorKey((k) => k + 1);
+    setShowRestored(false);
+  };
 
   // Update status when isDraft changes
   useEffect(() => {
@@ -1240,6 +1264,7 @@ export function ArticleEditor({
       return res.json();
     },
     onSuccess: (data) => {
+      unsaved.forget();
       // Invalidate the articles query to refresh the list
       invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
 
@@ -1282,6 +1307,7 @@ export function ArticleEditor({
       return res.json();
     },
     onSuccess: (data) => {
+      unsaved.forget();
       // Invalidate the articles query to refresh the list
       invalidateFeed(); // own publish/edit: skip the shared cache for 2 min
       queryClient.invalidateQueries({
@@ -1357,7 +1383,21 @@ export function ArticleEditor({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        onKeyDownCapture={() => (touched.current = true)}
+        onPointerDownCapture={() => (touched.current = true)}
+        onPasteCapture={() => (touched.current = true)}
+        className="space-y-6"
+      >
+        {showRestored && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 p-4 text-sm">
+            <p>We kept what you were writing. Photos you chose under Images need adding again.</p>
+            <Button type="button" variant="outline" size="sm" onClick={startAgain}>
+              {existingArticle ? "Undo these changes" : "Start again"}
+            </Button>
+          </div>
+        )}
         <FormField
           control={form.control}
           name="title"
@@ -1591,6 +1631,7 @@ export function ArticleEditor({
               <FormLabel>Content</FormLabel>
               <FormControl>
                 <RichTextEditor
+                  key={editorKey}
                   content={field.value}
                   onChange={field.onChange}
                   placeholder="Write your article content here..."
