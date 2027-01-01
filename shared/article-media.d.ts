@@ -23,6 +23,13 @@ export declare function setDek(html: string, dek: string | null | undefined): st
 export declare function deriveExcerpt(html: string, max?: number): string;
 export declare function readMinutes(html: string): number;
 
+/** Longest input the text helpers read. */
+export declare const MAX_TEXT_INPUT: number;
+/** Every tag replaced by a space, in time proportional to the input. */
+export declare function stripTags(html: unknown, max?: number): string;
+/** Every `<name>…</name>` element replaced by a space. */
+export declare function dropElements(html: string, name: string): string;
+
 export interface ArticleImageRow {
   id?: number | string | null;
   image_url?: string | null;

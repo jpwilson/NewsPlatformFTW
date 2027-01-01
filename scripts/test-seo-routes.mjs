@@ -18,7 +18,7 @@ import { createClient } from "@supabase/supabase-js";
 import { startStubSupabase } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { INDEXNOW_KEY, pingIndexNow } from "../api/_lib/indexnow.js";
-import { crawlerName, latestStories } from "../api/_lib/crawler-pages.js";
+import { crawlerName, latestStories, newsSitemapXml, renderChannelPage, xmlEscape } from "../api/_lib/crawler-pages.js";
 
 const SB_HOST_URL = "https://mwrhaqghxatfwzsjjfrv.supabase.co";
 const SITE = "https://www.newsplatform.org";
@@ -582,6 +582,16 @@ section("IndexNow from the article routes");
   await pinged("v1 DELETE ?permanent=true", () => api.request("DELETE", "/api/v1/content/articles/1?permanent=true", { headers: key }), [`${SITE}/articles/1/2026-01-01-story-1`]);
   await pinged("session DELETE", () => api.request("DELETE", "/api/articles/2", { headers: owner }), [`${SITE}/articles/2/2026-01-01-story-2`]);
   delete process.env.VERCEL_ENV;
+}
+
+{
+  section("escaping and long descriptions");
+  check("XML text: escaped, characters XML forbids removed", xmlEscape("a\u0000\u000b & <b> \ud800\ufffe\t\n\u{1F600}'\"") === "a &amp; &lt;b&gt; \t\n\u{1F600}&apos;&quot;");
+  check("the news sitemap has none of them", !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(newsSitemapXml([{ id: 1, slug: "a", title: "A\u000b title", published_at: new Date().toISOString() }])));
+  const started = Date.now();
+  const html = renderChannelPage({ channel: { id: 1, name: "C", description: "<".repeat(200_000) }, articles: [] });
+  check("a channel page with a very long description is quick", Date.now() - started < 1000 && html.length < 300_000, `${Date.now() - started} ms, ${html.length}`);
+  check("a normal description is unchanged", renderChannelPage({ channel: { id: 1, name: "C", description: "<p>News , and <b>more</b> .</p>" }, articles: [] }).includes('<p class="np-lead">News, and more.</p>'));
 }
 
 /* ------------------------------------------------------------------ end */

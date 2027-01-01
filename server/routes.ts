@@ -436,7 +436,7 @@ export async function registerRoutes(app: Express): Promise<void> {
           // Slim the list payload: cards need an excerpt + word count, not
           // the full body (mirrors api/index.ts).
           const plainText = String(article.content || "")
-            .replace(/<[^>]+>/g, " ")
+            .replace(/<[^<>]+>/g, " ")
             .replace(/\s+/g, " ")
             .trim();
 
@@ -1775,7 +1775,7 @@ export async function registerRoutes(app: Express): Promise<void> {
   const rssItemXml = (a: any): string => {
     const link = `${SITE_BASE}/articles/${a.id}${a.slug ? `/${a.slug}` : ""}`;
     const desc = String(a.content || "")
-      .replace(/<[^>]+>/g, " ")
+      .replace(/<[^<>]+>/g, " ")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 300);
@@ -1946,7 +1946,7 @@ export async function registerRoutes(app: Express): Promise<void> {
             title: article.title,
             slug: article.slug,
             url: `https://www.newsplatform.org/articles/${article.id}${article.slug ? `/${article.slug}` : ""}`,
-            excerpt: article.content ? article.content.substring(0, 300).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() + '...' : '',
+            excerpt: article.content ? article.content.substring(0, 300).replace(/<[^<>]*>/g, ' ').replace(/\s+/g, ' ').trim() + '...' : '',
             category: article.category,
             location: article.location,
             published_at: article.published_at || article.created_at,

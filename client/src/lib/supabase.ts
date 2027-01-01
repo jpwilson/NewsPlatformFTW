@@ -6,11 +6,10 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
-// Check if values are missing and log a helpful error
+// The build stops without these two (vite.config.ts), so this only fires when
+// the file is loaded some other way.
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.error('Missing Supabase environment variables');
-  console.error('VITE_SUPABASE_URL:', import.meta.env.VITE_SUPABASE_URL);
-  console.error('VITE_SUPABASE_ANON_KEY:', import.meta.env.VITE_SUPABASE_ANON_KEY);
+  throw new Error('VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are not set');
 }
 
 // Get the current domain for auth redirects
@@ -21,14 +20,10 @@ console.log('Current domain for auth redirects:', domain);
 const isProduction = import.meta.env.PROD;
 console.log('Running in production mode:', isProduction);
 
-// Fallback values for development if environment variables are not set
-const fallbackUrl = 'https://mwrhaqghxatfwzsjjfrv.supabase.co';
-const fallbackKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im13cmhhcWdoeGF0Znd6c2pqZnJ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDA1MTA3ODYsImV4cCI6MjA1NjA4Njc4Nn0.lFttNvmLpKXFRCq58bmn8OiVxnastEF7jWopx3CKa3M';
-
 // Create client with appropriate settings based on environment
 export const supabase = createClient(
-  supabaseUrl || fallbackUrl, 
-  supabaseAnonKey || fallbackKey, 
+  supabaseUrl,
+  supabaseAnonKey,
   {
     auth: {
       autoRefreshToken: true,

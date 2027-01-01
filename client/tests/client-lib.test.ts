@@ -3,8 +3,10 @@
  * (no DOM, no network). Each section adds its checks to `tests`.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { ID_PREFIX, scopeAttr } from "../../shared/article-html-policy.js";
 import {
-  enhanceBodyImages,
+  bodyImageAttrs,
   responsiveImage,
   wikimediaSrcSet,
   WIKIMEDIA_WIDTHS,
@@ -52,23 +54,37 @@ test("responsiveImage keeps src exactly as given", () => {
   assert.ok(r.srcSet);
 });
 
-test("enhanceBodyImages adds lazy, async, srcset and sizes and keeps src", () => {
-  const html = `<figure class="article-figure"><img src="${FILEPATH.replace(/&/g, "&amp;")}" alt="Tokyo"></figure><p>x</p><img src="/media/a.jpg">`;
-  const out = enhanceBodyImages(html);
-  assert.ok(out.includes(`src="${FILEPATH}"`));
-  assert.equal((out.match(/loading="lazy"/g) || []).length, 2);
-  assert.equal((out.match(/decoding="async"/g) || []).length, 2);
-  assert.equal((out.match(/srcset="/g) || []).length, 1);
-  assert.ok(out.includes('sizes="(max-width: 752px) 100vw, 720px"'));
+test("bodyImageAttrs: lazy and async for every photo, srcset and sizes for Wikimedia", () => {
+  assert.deepEqual(bodyImageAttrs("/media/a.jpg"), { loading: "lazy", decoding: "async" });
+  assert.deepEqual(bodyImageAttrs(""), { loading: "lazy", decoding: "async" });
+  assert.deepEqual(bodyImageAttrs(THUMB), {
+    loading: "lazy",
+    decoding: "async",
+    srcset: wikimediaSrcSet(THUMB),
+    sizes: "(max-width: 752px) 100vw, 720px",
+  });
 });
 
-test("enhanceBodyImages is idempotent and respects existing attributes", () => {
-  const html = `<img src="${THUMB}" loading="eager" alt="">`;
-  const once = enhanceBodyImages(html);
-  assert.equal(enhanceBodyImages(once), once);
-  assert.ok(once.includes('loading="eager"'));
-  assert.ok(!once.includes('loading="lazy"'));
-  assert.equal(enhanceBodyImages("<p>no images</p>"), "<p>no images</p>");
+// ---------------------------------------------------------------- article HTML policy
+test("scopeAttr keeps the format's classes and gives ids the article's prefix", () => {
+  assert.equal(scopeAttr("class", " callout  flex callout-key "), "callout callout-key");
+  assert.equal(scopeAttr("class", "text-primary underline"), null);
+  assert.equal(scopeAttr("id", "root"), `${ID_PREFIX}root`);
+  assert.equal(scopeAttr("id", `${ID_PREFIX}root`), `${ID_PREFIX}root`);
+  assert.equal(scopeAttr("id", "a b"), null);
+  assert.equal(scopeAttr("href", "#root"), `#${ID_PREFIX}root`);
+  for (const same of ["#", "/a#b", "https://example.com/#c"]) assert.equal(scopeAttr("href", same), same);
+  assert.equal(scopeAttr("title", "x"), "x");
+});
+
+// ---------------------------------------------------------------- sign-in pages
+test("the sign-in callback pages write no address, session or reply to the console", () => {
+  for (const file of ["../src/pages/auth-callback.tsx", "../auth-callback.html"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    for (const [call] of source.matchAll(/console\.\w+\([^;]*;/g)) {
+      assert.ok(!/location|hash\b(?!:)|token|session[,)]|user[,)]|result|response/i.test(call.replace(/"[^"]*"/g, "")), `${file}: ${call}`);
+    }
+  }
 });
 
 // ---------------------------------------------------------------- runner

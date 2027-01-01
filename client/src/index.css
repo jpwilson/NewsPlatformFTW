@@ -285,6 +285,15 @@
     line-height: 1.75;
   }
 
+  /* The reader's body (not the editor's): whatever an article holds is positioned and
+     stacked inside its own box, never over the rest of the page. A transform that moves
+     nothing does this. `contain: layout` would too, but it also stops the first and last
+     margins from collapsing (articles shift), and `paint` would cut the figures and
+     galleries that hang outside the text column on purpose. */
+  .article-content {
+    transform: translate(0);
+  }
+
   .article-body h2,
   .article-body h3 {
     font-family: "Playfair Display", serif;

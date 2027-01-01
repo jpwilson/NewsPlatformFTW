@@ -16,7 +16,7 @@ import { startStubSupabase, timestampKey } from "./lib/stub-supabase.mjs";
 import { loadApi } from "./lib/load-api.mjs";
 import { DEMO, syntheticSeed } from "./lib/seed-data.mjs";
 import { topicSlug } from "../shared/topics.js";
-import { REVIEWED_USER_IDS } from "../api/_lib/feed.js";
+import { channelList, REVIEWED_USER_IDS } from "../api/_lib/feed.js";
 
 const QUICK = process.argv.includes("--quick");
 let failures = 0;
@@ -424,6 +424,29 @@ section("GET /api/home");
   check("identical with a token", signed.text === r.text);
 }
 
+section("channel descriptions");
+{
+  // Channel 1 has a story; the others have none, so their text is never read.
+  let read = 0;
+  const empty = (id) => ({ id, name: `E${id}`, get description() { read++; return "x"; } });
+  const data = {
+    channels: [{ id: 1, name: "One", description: `<p>About , this <b>channel</b> &amp; more.</p>` }, { id: 2, name: "Two", description: "<".repeat(200_000) }, empty(3), empty(4)],
+    articles: [{ channel_id: 1 }, { channel_id: 2 }],
+    subscriptions: [],
+  };
+  const from = (table) => {
+    let rows = data[table];
+    const q = { select: () => q, eq: () => q, order: () => q, range: (a, b) => ((rows = data[table].slice(a, b + 1)), q), then: (ok, no) => Promise.resolve({ data: rows, error: null }).then(ok, no) };
+    return q;
+  };
+  const started = Date.now();
+  const list = await channelList({ from }, { description: true });
+  check("only channels with stories are listed", sameList(list.map((c) => c.id), [1, 2]), list.map((c) => c.id));
+  check("text of channels without stories is not read", read === 0, read);
+  check("a description is plain text", list[0].description === "About, this channel & more.", list[0].description);
+  check("a very long description is quick and cut to 160 characters", Date.now() - started < 1000 && list[1].description.length <= 160, [Date.now() - started, list[1].description.length]);
+}
+
 section("GET /api/feed/channels and /api/feed/locations");
 {
   let r = await api.request("GET", "/api/feed/channels");
@@ -468,8 +491,8 @@ section("Changed legacy routes");
 
   r = await api.request("GET", "/api/channels");
   const ch = r.json.find((c) => c.id === facts.bigChannelId);
-  check("GET /api/channels: userId added, counts exact", ch && ch.userId === ch.user_id && ch.articleCount === facts.bigChannelPublished && ch.subscriberCount === db.subscriptions.filter((s) => s.channel_id === ch.id).length + ch.admin_subscriber_count, ch && { userId: ch.userId, articleCount: ch.articleCount, subscriberCount: ch.subscriberCount });
-  check("GET /api/channels: every channel, old keys kept", r.json.length === db.channels.length && ["subscriberCount", "articleCount", "admin_subscriber_count", "name", "user_id"].every((k) => k in ch));
+  check("GET /api/channels: userId added, counts exact", ch && ch.userId === ch.user_id && ch.articleCount === facts.bigChannelPublished && ch.subscriberCount === db.subscriptions.filter((s) => s.channel_id === ch.id).length + db.channels.find((c) => c.id === ch.id).admin_subscriber_count, ch && { userId: ch.userId, articleCount: ch.articleCount, subscriberCount: ch.subscriberCount });
+  check("GET /api/channels: every channel, old keys kept", r.json.length === db.channels.length && ["subscriberCount", "articleCount", "name", "user_id"].every((k) => k in ch) && !("admin_subscriber_count" in ch));
   check("GET /api/channels: listCacheHeaders kept", r.headers.get("cache-control") === "public, s-maxage=60, stale-while-revalidate=300");
 
   const liked = db.articles.find((a) => a.id === facts.likedArticleId);
@@ -495,7 +518,7 @@ section("Changed legacy routes");
 
   r = await api.request("GET", "/api/user/channels", { headers: me });
   check("GET /api/user/channels: own channels with userId", r.status === 200 && r.json.length > 0 && r.json.every((c) => c.userId === DEMO.userId), r.json);
-  check("  article and subscriber counts exact", r.json.every((c) => c.articleCount === db.articles.filter((a) => a.channel_id === c.id && a.published).length && c.subscriberCount === db.subscriptions.filter((s) => s.channel_id === c.id).length + (c.admin_subscriber_count || 0)), r.json.map((c) => [c.id, c.articleCount, c.subscriberCount]));
+  check("  article and subscriber counts exact", r.json.every((c) => c.articleCount === db.articles.filter((a) => a.channel_id === c.id && a.published).length && c.subscriberCount === db.subscriptions.filter((s) => s.channel_id === c.id).length + (db.channels.find((x) => x.id === c.id).admin_subscriber_count || 0)), r.json.map((c) => [c.id, c.articleCount, c.subscriberCount]));
   const userReads = stub.log.filter((l) => l.table === "users" && /limit=10/.test(l.query));
   check("  no debug reads of other users", userReads.length === 0, userReads.length);
 }

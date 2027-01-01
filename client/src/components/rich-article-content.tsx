@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { sanitizeArticleHtml } from "@/lib/sanitize-article-html";
-import { enhanceBodyImages } from "@/lib/responsive-image";
+import { cn } from "@/lib/utils";
 
 /**
  * Renders rich article HTML (produced by the markdown pipeline — see
@@ -25,9 +25,9 @@ export function RichArticleContent({
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Article bodies are author-supplied, so they go through the same allowlist
-  // the crawler prerenderer uses (shared/article-html-policy.js). Lazy loading and
-  // Wikimedia `srcset` are added afterwards, so the allowlist itself is unchanged.
-  const safeHtml = useMemo(() => enhanceBodyImages(sanitizeArticleHtml(html)), [html]);
+  // the crawler prerenderer uses (shared/article-html-policy.js). This is the last
+  // step: nothing edits the HTML between here and the page.
+  const safeHtml = useMemo(() => sanitizeArticleHtml(html), [html]);
 
   // Hydrate chart placeholders (recharts is loaded on demand).
   useEffect(() => {
@@ -110,7 +110,7 @@ export function RichArticleContent({
   return (
     <div
       ref={containerRef}
-      className={className}
+      className={cn("article-content", className)}
       onClick={(e) => activate(e.target, e)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") activate(e.target, e);

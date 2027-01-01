@@ -22,6 +22,8 @@
  *   - NULLS FIRST for descending order and NULLS LAST for ascending, as in
  *     Postgres, unless `.nullsfirst`/`.nullslast` is given;
  *   - RPCs: the reaction functions and `search_articles` (round 2 SQL file).
+ * `state.unique` ({ table: [["col", ...], ...] }) refuses rows that repeat those
+ * columns (23505), like a unique index.
  * `state.missingRpc` / `state.missingTables` make functions or tables answer
  * like missing ones (PGRST202 / PGRST205), to test fallbacks.
  *
@@ -240,7 +242,12 @@ function test(row, col, expr) {
     }
     case "like":
     case "ilike": {
-      const re = new RegExp(`^${arg.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[*%]/g, ".*")}$`, op === "ilike" ? "i" : "");
+      // "%" and "*" are any text, "_" any one character, unless escaped with "\".
+      const pattern = arg.replace(/\\([\\%_])|[%*]|_|[.+?^${}()|[\]\\]/g, (m, escaped) => {
+        if (escaped) return escaped === "\\" ? "\\\\" : escaped;
+        return m === "_" ? "." : m === "%" || m === "*" ? ".*" : `\\${m}`;
+      });
+      const re = new RegExp(`^${pattern}$`, op === "ilike" ? "i" : "");
       r = re.test(String(v ?? ""));
       break;
     }
@@ -328,7 +335,7 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
   const storage = { uploads: [], removed: [], objects: { ...objects } };
   // missingRpc: names of database functions to answer 404 for (tests fallbacks).
   // missingTables: table names to answer PGRST205 for.
-  const state = { db, log, storage, tokens, failNext: null, missingRpc: null, missingTables: null, maxRows };
+  const state = { db, log, storage, tokens, failNext: null, missingRpc: null, missingTables: null, unique: null, maxRows };
   if (quietLog) log.push = () => 0;
   const nextId = (name) => {
     seq[name] = Math.max(seq[name] || 0, ...table(name).map((r) => Number(r.id) || 0)) + 1;
@@ -428,6 +435,7 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
       if (isInsert && !row.created_at) row.created_at = now;
     }
     if (isInsert && !row.created_at && name !== "articles") row.created_at = now;
+    if (isInsert && name === "api_keys") row.is_revoked ??= false; // column default
   }
 
   function send(res, status, body, headers = {}) {
@@ -493,6 +501,10 @@ export async function startStubSupabase({ tables = {}, tokens = {}, objects = {}
 
     if (req.method === "POST") {
       const items = Array.isArray(body) ? body : [body];
+      const repeated = (state.unique?.[name] || []).find((cols) => items.some((item) => rows.some((r) => cols.every((c) => same(r[c], item[c])))));
+      if (repeated) {
+        return send(res, 409, { code: "23505", message: `duplicate key value violates unique constraint "${name}_${repeated.join("_")}_key"`, details: null, hint: null });
+      }
       const upsert = prefer.includes("resolution=merge-duplicates");
       const ignore = prefer.includes("resolution=ignore-duplicates");
       const key = params.get("on_conflict") || "id";

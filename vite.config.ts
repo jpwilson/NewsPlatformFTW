@@ -12,6 +12,13 @@ const __dirname = dirname(__filename);
 export default defineConfig(async ({ mode }) => {
   // Load env files based on mode
   process.env = { ...process.env, ...loadEnv(mode, process.cwd()) };
+  const missing = ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY"].filter((name) => !process.env[name]);
+  if (missing.length) {
+    throw new Error(
+      `${missing.join(" and ")} not set. On Vercel they are project environment variables; ` +
+        "locally put them in .env (see .env.example), or use `npm run dev:offline`, which needs neither."
+    );
+  }
 
   // Conditionally import cartographer
   const cartographerPlugin =

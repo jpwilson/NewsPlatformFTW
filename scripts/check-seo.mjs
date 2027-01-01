@@ -16,11 +16,13 @@
  *   npm run build && node scripts/check-seo.mjs
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { ALLOWED_IFRAME_HOSTS } from "../shared/article-html-policy.js";
 import { SPA_ROUTES } from "../shared/spa-routes.js";
 import { INDEXNOW_KEY } from "../api/_lib/indexnow.js";
 import { CRAWLER_TOKENS } from "../api/_lib/crawler-pages.js";
@@ -295,6 +297,32 @@ for (const [source, prefix] of [["/", "/"], ["/articles/:id/:slug?", "/articles/
 const searchHeader = (vercel.headers || []).find((h) => h.source === "/search");
 if (!searchHeader || !searchHeader.headers.some((h) => h.key === "X-Robots-Tag" && /noindex/.test(h.value)))
   fail("vercel.json", "/search must carry X-Robots-Tag: noindex");
+// Content-Security-Policy-Report-Only names each inline script by its hash. A
+// changed script needs the new hash here, or an enforced policy would block it.
+{
+  const everywhere = (vercel.headers || []).find((h) => h.source === "/(.*)");
+  const policy = everywhere?.headers.find((h) => /^Content-Security-Policy(-Report-Only)?$/.test(h.key))?.value || "";
+  const directives = new Map(policy.split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([name, ...values]) => [name, values]));
+  const listed = new Set((directives.get("script-src") || []).filter((v) => v.startsWith("'sha256-")));
+  const built = new Map(); // hash -> first page with that script
+  const htmlFiles = fs.readdirSync(OUT, { recursive: true }).map(String).filter((f) => f.endsWith(".html"));
+  for (const file of htmlFiles) {
+    for (const [, attrs, code] of read(file).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/\bsrc\s*=/i.test(attrs) || /\btype\s*=\s*["']?application\/ld\+json/i.test(attrs)) continue;
+      const hash = `'sha256-${createHash("sha256").update(code).digest("base64")}'`;
+      if (!built.has(hash)) built.set(hash, file);
+    }
+  }
+  const before = failures;
+  if (!policy) fail("vercel.json", "no Content-Security-Policy header for every path");
+  for (const [hash, file] of built) if (!listed.has(hash)) fail("vercel.json", `script-src lacks ${hash}, an inline script in ${file}`);
+  for (const hash of listed) if (!built.has(hash)) fail("vercel.json", `script-src lists ${hash}, which no built page has any more`);
+  for (const value of ["'unsafe-inline'", "'unsafe-eval'"])
+    if (directives.get("script-src")?.includes(value)) fail("vercel.json", `script-src must not allow ${value}`);
+  const frames = directives.get("frame-src") || [];
+  for (const host of ALLOWED_IFRAME_HOSTS) if (!frames.includes(`https://${host}`)) fail("vercel.json", `frame-src lacks https://${host}, an embed the article format allows`);
+  if (failures === before) ok(`Content-Security-Policy matches the ${built.size} inline scripts in ${htmlFiles.length} built pages`);
+}
 if (vercel.trailingSlash !== false)
   fail("vercel.json", 'trailingSlash must be false (canonicals are slashless)');
 if (!failures) ok("vercel.json routing matches shared/spa-routes.js");
