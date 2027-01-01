@@ -161,6 +161,20 @@ async function newArticle() {
   await page.goto(base + "/articles/new", { waitUntil: "domcontentloaded" });
   const opened = await page.getByRole("heading", { name: "Create Article" }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
   check("new article: opens the editor when the channel list is slow", opened && new URL(page.url()).pathname === "/articles/new", page.url());
+
+  // A profile opened directly must wait to hear who is signed in, not leave for the home page.
+  const me = page.waitForResponse((r) => r.url().endsWith("/api/user") && r.ok(), { timeout: 20_000 });
+  await page.goto(base + "/about", { waitUntil: "domcontentloaded" });
+  const { username } = await (await me).json();
+  await page.route("**/api/user", async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    await r.continue();
+  });
+  for (const path of ["/profile", `/users/${username}`]) {
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    const shown = await page.getByRole("heading", { name: username, exact: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    check(`${path.split("/")[1]}: a direct link opens the profile`, shown && new URL(page.url()).pathname === path, page.url());
+  }
   await context.close();
 }
 

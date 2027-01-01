@@ -112,7 +112,7 @@ const formatDate = (dateString: string | Date | null | undefined): string => {
 
 export default function ProfilePage() {
   const { username: routeUsername } = useParams<{ username: string }>();
-  const { user } = useAuth();
+  const { user, isLoading: loadingUser } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -381,12 +381,13 @@ export default function ProfilePage() {
   }, [combinedSubscribedChannels, subscribedChannels, debugSubscriptionsData]);
 
   // Now the redirect - after all hooks are defined
-  if (!user) {
+  if (!user && !loadingUser) {
     return <Redirect to="/auth" />;
   }
 
   // Check for loading state
   const isLoading =
+    !user || // opened directly: who is signed in is not known yet
     loadingProfile ||
     (isOwnProfile &&
       (loadingSubscriptions ||
